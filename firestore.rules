@@ -13,8 +13,7 @@ service cloud.firestore {
     // installation does not yet have a users/{uid} role document.
     function isPrimaryAdmin() {
       return signedIn()
-        && request.auth.token.email == "waiganjoinfinix@gmail.com"
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email == "waiganjoinfinix@gmail.com";
     }
 
     function isAdmin() {
