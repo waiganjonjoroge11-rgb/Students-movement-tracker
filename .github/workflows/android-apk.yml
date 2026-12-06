@@ -58,7 +58,9 @@ jobs:
           cache-dependency-path: native-app/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Accept Android SDK licences
         run: yes | sdkmanager --licenses
