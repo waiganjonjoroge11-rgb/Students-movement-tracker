@@ -9,29 +9,35 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
 
+    // The designated project owner is the administrator even if an older
+    // installation does not yet have a users/{uid} role document.
+    function isPrimaryAdmin() {
+      return signedIn()
+        && request.auth.token.email == "waiganjoinfinix@gmail.com"
+        && request.auth.token.email_verified == true;
+    }
+
     function isAdmin() {
-      return signedIn() && userRole() == "admin";
+      return signedIn() && (isPrimaryAdmin() || userRole() == "admin");
     }
 
     function isDriverOrAdmin() {
-      return signedIn() && userRole() in ["driver", "admin"];
+      return signedIn() && (isAdmin() || userRole() == "driver");
     }
 
-    // Each account's role is assigned by an administrator in the Firebase
-    // Console. Users cannot promote themselves or edit their own role.
+    // Account roles are assigned by an administrator. Users cannot edit
+    // their own role.
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create, update, delete: if isAdmin();
     }
 
-    // The portals use the capitalised collection name "Students".
+    // Current driver and administrator portals.
     match /Students/{studentId} {
       allow read: if isDriverOrAdmin();
       allow create, update, delete: if isAdmin();
     }
 
-    // Driver portals write records with driverUid = the signed-in UID.
-    // Drivers can read only their own records; administrators can read all.
     match /attendance/{recordId} {
       allow create: if isDriverOrAdmin()
         && request.resource.data.driverUid == request.auth.uid;
@@ -51,6 +57,22 @@ service cloud.firestore {
     match /movement_history/{recordId} {
       allow create: if isDriverOrAdmin()
         && request.resource.data.driverUid == request.auth.uid;
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.driverUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // Compatibility for the earlier Android application, which used the
+    // lower-case students and movements collection names.
+    match /students/{studentId} {
+      allow read: if isDriverOrAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /movements/{movementId} {
+      allow create: if isAdmin()
+        || (isDriverOrAdmin()
+          && request.resource.data.driverUid == request.auth.uid);
       allow read: if isAdmin()
         || (signedIn() && resource.data.driverUid == request.auth.uid);
       allow update, delete: if isAdmin();
