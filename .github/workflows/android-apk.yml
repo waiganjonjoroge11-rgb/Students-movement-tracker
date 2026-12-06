@@ -6,6 +6,8 @@ on:
     branches: [main, master]
     paths:
       - 'Student-Movement-Tracker-Android-FIXED-BUILD.zip'
+      - 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'
+      - '.github/workflows/android-apk.yml'
       - 'native-app/**'
 
 permissions:
@@ -22,9 +24,11 @@ jobs:
 
       - name: Extract uploaded project ZIP when present
         run: |
-          if [ -f Student-Movement-Tracker-Android-FIXED-BUILD.zip ]; then
+          ZIP='Student-Movement-Tracker-Android-FIXED-BUILD.zip'
+          if [ ! -f "$ZIP" ]; then ZIP='Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'; fi
+          if [ -f "$ZIP" ]; then
             mkdir -p /tmp/smt-source native-app
-            unzip -q Student-Movement-Tracker-Android-FIXED-BUILD.zip -d /tmp/smt-source
+            unzip -q "$ZIP" -d /tmp/smt-source
             test -d /tmp/smt-source/student-movement-tracker
             cp -a /tmp/smt-source/student-movement-tracker/. native-app/
           fi
