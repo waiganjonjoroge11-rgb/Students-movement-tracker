@@ -5,6 +5,7 @@ on:
   push:
     branches: [main, master]
     paths:
+      - 'Student-Movement-Tracker-Android-FIXED-BUILD.zip'
       - 'native-app/**'
       - '.github/workflows/android-apk.yml'
 
@@ -19,6 +20,15 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Extract uploaded project ZIP when present
+        run: |
+          if [ -f Student-Movement-Tracker-Android-FIXED-BUILD.zip ]; then
+            mkdir -p /tmp/smt-source native-app
+            unzip -q Student-Movement-Tracker-Android-FIXED-BUILD.zip -d /tmp/smt-source
+            test -d /tmp/smt-source/student-movement-tracker
+            cp -a /tmp/smt-source/student-movement-tracker/. native-app/
+          fi
 
       - name: Verify native app source
         run: |
