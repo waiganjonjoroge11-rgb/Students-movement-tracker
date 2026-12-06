@@ -7,7 +7,6 @@ on:
     paths:
       - 'Student-Movement-Tracker-Android-FIXED-BUILD.zip'
       - 'native-app/**'
-      - '.github/workflows/android-apk.yml'
 
 permissions:
   contents: read
