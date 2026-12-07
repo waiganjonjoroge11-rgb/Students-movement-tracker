@@ -37,3 +37,7 @@ If your Firebase Hosting site IDs differ, edit the IDs in `.github/workflows/fir
 ## GPS and privacy
 
 GPS tracking requires HTTPS, browser location permission, and the driver page to remain open. Location points are saved only while the driver starts tracking. This is not background tracking after the browser is closed. Test with dummy student records before entering real children's personal information.
+
+### CSV download
+
+After the administrator signs in, the dashboard's **Download report CSV** button exports the currently selected daily or monthly report. The direct download route is `https://student-movement-admin.web.app/?download=csv`; it requires administrator sign-in and starts the CSV download after the report data loads.
