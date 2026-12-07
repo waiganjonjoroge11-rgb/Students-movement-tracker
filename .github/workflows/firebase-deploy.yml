@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   deploy-hosting:
-    name: Deploy driver and administrator portals
+    name: Deploy all four web portals
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -46,10 +46,10 @@ jobs:
         run: firebase projects:list --project student-movement-tracker
 
       - name: Deploy driver and administrator portals
-        run: firebase deploy --only hosting:monitor --project student-movement-tracker --non-interactive
+        run: firebase deploy --only hosting --project student-movement-tracker --non-interactive
 
   deploy-firestore-rules:
-    name: Deploy Firestore security rules
+    name: Deploy Firestore and Storage security rules
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -74,4 +74,4 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Deploy Firestore security rules
-        run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
+        run: firebase deploy --only firestore:rules,storage --project student-movement-tracker --non-interactive
