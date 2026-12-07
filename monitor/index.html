@@ -8,7 +8,7 @@
 <section class="panel"><h2>Registered students</h2><p class="muted">Review the student register. Deleting a student also removes that student’s linked attendance and movement records.</p><div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th>Route / school</th><th>Parent contact</th><th>Action</th></tr></thead><tbody id="studentRows"></tbody></table></div></section>
 <section class="panel"><h2>Student pickup register</h2><div class="scroll"><table><thead><tr><th>Student</th><th>Status</th><th>Driver</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="pickups"></tbody></table></div></section>
 <section class="panel"><h2>Driver attendance</h2><div class="scroll"><table><thead><tr><th>Driver</th><th>Action</th><th>Vehicle</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="attendance"></tbody></table></div></section>
-<section class="panel"><h2>Automatic movement history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Student</th><th>Driver</th><th>Route</th><th>Location</th><th>Date / time</th></tr></thead><tbody id="history"></tbody></table></div></section></div></main>
+<section class="panel"><h2>Automatic movement history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Student</th><th>Driver</th><th>Route</th><th>Location</th><th>Date / time</th><th>Action</th></tr></thead><tbody id="history"></tbody></table></div></section></div></main>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
