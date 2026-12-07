@@ -12,7 +12,10 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
+        && resource.data.role == 'driver'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
     }
     match /Students/{studentId} {
       allow read: if isDriverOrAdmin() || (isParent() && resource.data.parentUid == request.auth.uid);
