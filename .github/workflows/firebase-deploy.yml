@@ -37,6 +37,7 @@ jobs:
       - name: Configure Firebase Hosting targets
         run: |
           set -euo pipefail
+          firebase hosting:sites:create student-movement-parent --project student-movement-tracker || true
           firebase target:apply hosting portal student-movement-tracker --project student-movement-tracker
           firebase target:apply hosting driver student-movement-driver --project student-movement-tracker
           firebase target:apply hosting monitor student-movement-admin --project student-movement-tracker
@@ -49,7 +50,7 @@ jobs:
         run: firebase deploy --only hosting --project student-movement-tracker --non-interactive
 
   deploy-firestore-rules:
-    name: Deploy Firestore and Storage security rules
+    name: Deploy Firestore security rules
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -74,4 +75,4 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Deploy Firestore security rules
-        run: firebase deploy --only firestore:rules,storage --project student-movement-tracker --non-interactive
+        run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
