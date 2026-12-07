@@ -1,0 +1,2 @@
+Student Movement Tracker deployment configuration: three Firebase Hosting sites (main portal, driver portal, administrator portal).
+CSV route: https://student-movement-admin.web.app/?download=csv
