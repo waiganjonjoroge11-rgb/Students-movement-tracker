@@ -37,6 +37,7 @@ jobs:
       - name: Configure Firebase Hosting targets
         run: |
           set -euo pipefail
+          firebase target:apply hosting portal student-movement-tracker --project student-movement-tracker
           firebase target:apply hosting driver student-movement-driver --project student-movement-tracker
           firebase target:apply hosting monitor student-movement-admin --project student-movement-tracker
 
@@ -44,7 +45,7 @@ jobs:
         run: firebase projects:list --project student-movement-tracker
 
       - name: Deploy driver and administrator portals
-        run: firebase deploy --only hosting:driver,hosting:monitor --project student-movement-tracker --non-interactive
+        run: firebase deploy --only hosting:portal,hosting:driver,hosting:monitor --project student-movement-tracker --non-interactive
 
   deploy-firestore-rules:
     name: Deploy Firestore security rules
