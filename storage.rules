@@ -1,0 +1,20 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == "waiganjoinfinix@gmail.com";
+    }
+    function isOwnDriver(uid) {
+      return signedIn() && request.auth.uid == uid
+        && firestore.get(/databases/(default)/documents/users/$(uid)).data.role == "driver";
+    }
+    match /driver-photos/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow create, update: if (isAdmin() || isOwnDriver(uid))
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isAdmin() || isOwnDriver(uid);
+    }
+  }
+}
