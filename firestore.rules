@@ -1,79 +1,45 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
+    function signedIn() { return request.auth != null; }
+    function userRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+    function isPrimaryAdmin() { return signedIn() && request.auth.token.email == "waiganjoinfinix@gmail.com"; }
+    function isAdmin() { return signedIn() && (isPrimaryAdmin() || userRole() == "admin"); }
+    function isDriverOrAdmin() { return signedIn() && (isAdmin() || userRole() == "driver"); }
+    function isParent() { return signedIn() && userRole() == "parent"; }
+    function linkedStudent(studentId) {
+      return isParent() && studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds;
     }
-
-    function userRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
-    }
-
-    // The designated project owner is the administrator even if an older
-    // installation does not yet have a users/{uid} role document.
-    function isPrimaryAdmin() {
-      return signedIn()
-        && request.auth.token.email == "waiganjoinfinix@gmail.com";
-    }
-
-    function isAdmin() {
-      return signedIn() && (isPrimaryAdmin() || userRole() == "admin");
-    }
-
-    function isDriverOrAdmin() {
-      return signedIn() && (isAdmin() || userRole() == "driver");
-    }
-
-    // Account roles are assigned by an administrator. Users cannot edit
-    // their own role.
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create, update, delete: if isAdmin();
     }
-
-    // Current driver and administrator portals.
     match /Students/{studentId} {
-      allow read: if isDriverOrAdmin();
+      allow read: if isDriverOrAdmin() || (isParent() && resource.data.parentUid == request.auth.uid);
       allow create, update, delete: if isAdmin();
     }
-
     match /attendance/{recordId} {
-      allow create: if isDriverOrAdmin()
-        && request.resource.data.driverUid == request.auth.uid;
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.driverUid == request.auth.uid);
+      allow create: if isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid;
+      allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid);
       allow update, delete: if isAdmin();
     }
-
     match /pickup_records/{recordId} {
-      allow create: if isDriverOrAdmin()
-        && request.resource.data.driverUid == request.auth.uid;
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.driverUid == request.auth.uid);
+      allow create: if isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid;
+      allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid) || linkedStudent(resource.data.studentId);
       allow update, delete: if isAdmin();
     }
-
     match /movement_history/{recordId} {
-      allow create: if isDriverOrAdmin()
-        && request.resource.data.driverUid == request.auth.uid;
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.driverUid == request.auth.uid);
+      allow create: if isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid;
+      allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid) || linkedStudent(resource.data.studentId);
       allow update, delete: if isAdmin();
     }
-
-    // Compatibility for the earlier Android application, which used the
-    // lower-case students and movements collection names.
     match /students/{studentId} {
       allow read: if isDriverOrAdmin();
       allow create, update, delete: if isAdmin();
     }
-
     match /movements/{movementId} {
-      allow create: if isAdmin()
-        || (isDriverOrAdmin()
-          && request.resource.data.driverUid == request.auth.uid);
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.driverUid == request.auth.uid);
+      allow create: if isAdmin() || (isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid);
       allow update, delete: if isAdmin();
     }
   }
