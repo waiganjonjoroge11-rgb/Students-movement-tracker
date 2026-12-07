@@ -34,17 +34,6 @@ jobs:
           node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.type!=="service_account" || p.project_id!=="student-movement-tracker" || p.client_email!=="firebase-adminsdk-fbsvc@student-movement-tracker.iam.gserviceaccount.com" || !p.private_key) throw new Error("FIREBASE_SERVICE_ACCOUNT must be a valid key for the expected student-movement-tracker service account");' "$RUNNER_TEMP/firebase-service-account.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
-      - name: Create missing Firebase Hosting sites
-        run: |
-          set -euo pipefail
-          for site in student-movement-driver student-movement-admin; do
-            if firebase hosting:sites:get "$site" --project student-movement-tracker >/dev/null 2>&1; then
-              echo "Hosting site $site already exists"
-            else
-              firebase hosting:sites:create "$site" --project student-movement-tracker --non-interactive
-            fi
-          done
-
       - name: Configure Firebase Hosting targets
         run: |
           set -euo pipefail
@@ -79,7 +68,7 @@ jobs:
           set -euo pipefail
           test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "::error::Missing FIREBASE_SERVICE_ACCOUNT repository secret"; exit 1; }
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
-          node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.type!=="service_account" || p.project_id!=="student-movement-tracker" || p.client_email!=="firebase-adminsdk-fbsvc@student-movement-tracker.iam.gserviceaccount.com" || !p.private_key) throw new Error("FIREBASE_SERVICE_ACCOUNT must be a valid key for the expected student-movement-tracker service account");' "$RUNNER_TEMP/firebase-service-account.json"
+          node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.type!=="service_account" || p.project_id!=="student-movement-tracker" || p.client_email!=="firebase-adminsdk-fbsvc@student-movement-tracker.iam.gserviceaccount.com" || !p.private_key) throw new Error("FIREBASE_SERVICE_ACCOUNT must be a valid key for the expected student-movement-tracker service account");'
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Deploy Firestore security rules
