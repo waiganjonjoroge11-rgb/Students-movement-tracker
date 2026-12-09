@@ -21,7 +21,8 @@ service cloud.firestore {
       allow read: if isAdmin() || isParent();
       allow create, update: if isAdmin() || (signedIn() && request.auth.uid == driverUid && userRole() == 'driver');
       allow delete: if isAdmin();
-    }\n    match /Students/{studentId} {
+    }
+    match /Students/{studentId} {
       allow read: if isDriverOrAdmin() || (isParent() && (resource.data.parentUid == request.auth.uid || studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds));
       allow create, update, delete: if isAdmin();
     }
