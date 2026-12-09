@@ -29,12 +29,14 @@ service cloud.firestore {
     match /pickup_records/{recordId} {
       allow create: if isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid;
       allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid) || linkedStudent(resource.data.studentId);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverPhotoURL']));
+      allow delete: if isAdmin();
     }
     match /movement_history/{recordId} {
       allow create: if isDriverOrAdmin() && request.resource.data.driverUid == request.auth.uid;
       allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid) || linkedStudent(resource.data.studentId);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverPhotoURL']));
+      allow delete: if isAdmin();
     }
     match /students/{studentId} {
       allow read: if isDriverOrAdmin();
