@@ -8,6 +8,42 @@
 <section class="panel" id="driverSection"><h2>My Child’s Driver</h2><p class="muted">Driver contact and vehicle details for your child’s recorded journeys.</p><div id="driverDetails"><p class="muted">Driver details will appear when a driver records a pickup or movement for your child.</p></div></section>
 <section class="panel"><h2>Pickup and attendance updates</h2><p class="muted">Shows the latest pickup status recorded by the driver.</p><div id="pickups"><p class="muted">No updates loaded.</p></div></section>
 <section class="panel"><h2>Journey and movement history</h2><p class="muted">Includes available route, vehicle, time and shared location details.</p><div id="history"><p class="muted">No movement updates loaded.</p></div></section></div></main>
+<script>
+window.__parentLoginReady = false;
+window.addEventListener('error', function(e) {
+  var box=document.getElementById('loginMsg');
+  if(box && !window.__parentLoginReady) box.textContent='Parent sign-in page failed to start: '+(e.message||'A required script failed to load')+'. Tap Sign in again to retry.';
+});
+window.addEventListener('unhandledrejection', function(e) {
+  var box=document.getElementById('loginMsg');
+  if(box && !window.__parentLoginReady) box.textContent='Parent sign-in startup failed: '+(e.reason&&(e.reason.message||e.reason)||'Unknown error')+'. Tap Sign in again to retry.';
+});
+document.getElementById('signin').addEventListener('click', async function(e) {
+  if(window.__parentLoginReady) return;
+  e.preventDefault();
+  var button=document.getElementById('signin'), box=document.getElementById('loginMsg');
+  var email=document.getElementById('email').value.trim(), password=document.getElementById('password').value;
+  if(!email||!password){box.textContent='Enter your parent email and password.';return;}
+  button.disabled=true; box.textContent='Starting secure parent sign-in…';
+  try {
+    const [appModule,authModule,configModule]=await Promise.all([
+      import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
+      import('./firebase-config.js')
+    ]);
+    const app=appModule.initializeApp(configModule.firebaseConfig,'parent-login-recovery');
+    const auth=authModule.getAuth(app);
+    await authModule.signInWithEmailAndPassword(auth,email,password);
+    box.textContent='Sign-in successful. Opening your parent dashboard…';
+    location.reload();
+  } catch(err) {
+    const code=err&&err.code||'';
+    if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found') box.textContent='Email or password is incorrect. Check both fields.';
+    else if(code==='auth/network-request-failed') box.textContent='Could not connect to Firebase. Check your internet connection and try again.';
+    else box.textContent='Parent sign-in could not start: '+(err&&err.message||String(err));
+  } finally {button.disabled=false;}
+}, true);
+</script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
