@@ -52,6 +52,7 @@ jobs:
           config = Path("capacitor.config.json")
           data = json.loads(config.read_text())
           data["appName"] = name
+          data["webDir"] = "dist"
           config.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n")
           for relative in [
               "android/app/src/main/assets/capacitor.config.json",
