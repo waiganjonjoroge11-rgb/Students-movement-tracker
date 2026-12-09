@@ -127,16 +127,24 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("android/app/src/main/res/values/strings.xml")
-          content = p.read_text(encoding="utf-8")
+          lines = p.read_text(encoding="utf-8").splitlines()
           name = "Student Movement Tracker – Driver"
-          for key in ("app_name", "title_activity_main"):
-              pattern = r"(<string\\s+name=['\\"]" + key + r"['\\"]\\s*>).*?(</string>)"
-              content, count = re.subn(pattern, lambda m: m.group(1) + name + m.group(2), content, count=1, flags=re.S)
-              if count == 0 and key == "app_name":
-                  raise SystemExit("Android app_name string was not found")
-          p.write_text(content, encoding="utf-8")
+          found = set()
+          for i, line in enumerate(lines):
+              if "<string" in line and "name=" in line and "app_name" in line:
+                  a, b = line.find(">"), line.rfind("</string>")
+                  if a >= 0 and b > a:
+                      lines[i] = line[:a+1] + name + line[b:]
+                      found.add("app_name")
+              elif "<string" in line and "name=" in line and "title_activity_main" in line:
+                  a, b = line.find(">"), line.rfind("</string>")
+                  if a >= 0 and b > a:
+                      lines[i] = line[:a+1] + name + line[b:]
+                      found.add("title_activity_main")
+          if "app_name" not in found:
+              raise SystemExit("Android app_name string was not found")
+          p.write_text("\n".join(lines) + "\n", encoding="utf-8")
           print("Android label set to:", name)
           PY
 
