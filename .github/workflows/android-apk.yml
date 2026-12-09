@@ -122,23 +122,20 @@ jobs:
         working-directory: native-app
         run: npx cap sync android
 
-      - name: Set driver label in Android manifest
+      - name: Write valid driver Android strings
         working-directory: native-app
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          content = p.read_text(encoding="utf-8")
-          label = "Student Movement Tracker – Driver"
-          content, count = re.subn(r'android:label="[^"]*"', 'android:label="' + label + '"', content, count=1)
-          if count == 0:
-              content, count = re.subn(r'<application\\b', '<application android:label="' + label + '"', content, count=1)
-          if count == 0:
-              raise SystemExit("Could not set Android application label")
-          p.write_text(content, encoding="utf-8")
-          print("Android manifest label set to:", label)
-          PY
+          cat > android/app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Student Movement Tracker – Driver</string>
+              <string name="title_activity_main">Student Movement Tracker – Driver</string>
+              <string name="package_name">com.samuel.studentmovementtracker</string>
+              <string name="custom_url_scheme">com.samuel.studentmovementtracker</string>
+              <string name="capacitor_background_geolocation_notification_channel_name">Vehicle location tracking</string>
+          </resources>
+          EOF
+          grep -q 'Student Movement Tracker – Driver' android/app/src/main/res/values/strings.xml
 
       - name: Build debug APK
         working-directory: native-app/android
