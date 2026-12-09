@@ -2,5 +2,5 @@
 // Add the project's Publishable key from Supabase Dashboard → Project Settings → API Keys.
 export const supabaseConfig = {
   url: "https://apjnbjctqppzjvvkjcew.supabase.co",
-  publishableKey: ""
+  publishableKey: "sb_publishable_c4SmabeqMOgjdWLKwFAWTg_29pDJLR4"
 };
