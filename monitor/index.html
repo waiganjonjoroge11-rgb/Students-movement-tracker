@@ -30,11 +30,19 @@ window.addEventListener('click', function(e) {
 }, true);
 </script>
 <script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,deleteUser} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import {firebaseConfig} from './firebase-config.js';
-import {supabaseConfig} from '../driver/supabase-config.js';
+try {
+const [firebaseAppModule, firebaseAuthModule, firestoreModule, firebaseConfigModule, supabaseConfigModule] = await Promise.all([
+  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
+  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
+  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"),
+  import("./firebase-config.js"),
+  import("../driver/supabase-config.js")
+]);
+const {initializeApp}=firebaseAppModule;
+const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,deleteUser}=firebaseAuthModule;
+const {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc}=firestoreModule;
+const {firebaseConfig}=firebaseConfigModule;
+const {supabaseConfig}=supabaseConfigModule;
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=getAuth(driverApp),$=id=>document.getElementById(id);let datasets={},filtered={},refreshTimer=null;const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
 function explainAuthError(e){const code=e?.code||'';if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found')return 'Email or password is incorrect. Check both fields, or use Forgot password? to reset the password.';if(code==='auth/invalid-email')return 'Enter a valid email address.';if(code==='auth/too-many-requests')return 'Too many sign-in attempts. Wait a while, then try again or reset your password.';if(code==='auth/network-request-failed')return 'Network connection failed. Check your internet connection and try again.';if(code==='auth/user-disabled')return 'This administrator account is disabled. Contact the project owner.';return (code?code+': ':'')+(e?.message||'Sign-in failed.')}
 $('signin').onclick=async()=>{const email=$('email').value.trim().toLowerCase(),password=$('password').value;if(!email||!password){$('loginMsg').textContent='Enter your administrator email and password.';return}const b=$('signin');b.disabled=true;$('loginMsg').textContent='Signing in…';try{await signInWithEmailAndPassword(auth,email,password);$('loginMsg').textContent='Signed in. Loading administrator dashboard…'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
@@ -63,4 +71,9 @@ $('refresh').onclick=refresh;
 $('printReport').onclick=()=>window.print();
 function downloadReportCSV(){try{const source=Object.keys(filtered).length?filtered:datasets;const names=['pickups','attendance','movement'];const records=names.flatMap(name=>(source[name]||[]).map(row=>({recordType:name,...row})));if(!records.length){$('dataMsg').textContent='There are no records in the selected report period to export.';return}const cols=['recordType',...new Set(records.flatMap(row=>Object.keys(row).filter(k=>k!=='recordType')))];const esc=value=>{let v=value?.toDate?value.toDate().toISOString():value;if(v===null||v===undefined)return '""';if(typeof v==='object')v=JSON.stringify(v);return '"'+String(v).replaceAll('"','""')+'"'};const csv='\uFEFF'+[cols.map(esc).join(','),...records.map(row=>cols.map(key=>esc(row[key])).join(','))].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');const period=$('reportPeriod').value;const date=period==='daily'?$('reportDay').value:$('reportMonth').value;a.href=url;a.download='student-movement-report-'+period+'-'+date+'.csv';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);$('dataMsg').textContent='CSV download started: '+records.length+' records. Check your browser Downloads folder.'}catch(error){$('dataMsg').textContent='CSV export failed: '+error.message}}
 $('export').onclick=downloadReportCSV;
+} catch (startupError) {
+  console.error('Administrator module startup failed:', startupError);
+  const box=document.getElementById('loginMsg');
+  if(box) box.textContent='Administrator startup error: '+(startupError?.message||String(startupError))+' ['+(startupError?.name||'Error')+']. Please send this exact message to support.';
+}
 </script></body></html>
