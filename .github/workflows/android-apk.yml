@@ -112,9 +112,33 @@ jobs:
         working-directory: native-app
         run: npm run build
 
+      - name: Prepare Capacitor web assets
+        working-directory: native-app
+        run: |
+          mkdir -p www
+          cp -a dist/. www/
+
       - name: Sync Capacitor Android project
         working-directory: native-app
         run: npx cap sync android
+
+      - name: Reapply driver display name after Capacitor sync
+        working-directory: native-app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          p = Path("android/app/src/main/res/values/strings.xml")
+          tree = ET.parse(p)
+          root = tree.getroot()
+          name = "Student Movement Tracker – Driver"
+          for key in ("app_name", "title_activity_main"):
+              node = root.find(f"./string[@name='{key}']")
+              if node is not None:
+                  node.text = name
+          tree.write(p, encoding="utf-8", xml_declaration=True)
+          print("Android label set to:", name)
+          PY
 
       - name: Build debug APK
         working-directory: native-app/android
