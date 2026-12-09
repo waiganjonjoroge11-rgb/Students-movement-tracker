@@ -58,24 +58,35 @@ jobs:
           APP_ID: ${{ matrix.app_id }}
         run: |
           python3 - <<'PY'
-          import json, os, re
+          import json, os
           from pathlib import Path
+          name=os.environ["APP_NAME"]
+          app_id=os.environ["APP_ID"]
           p=Path("capacitor.config.json")
           c=json.loads(p.read_text())
-          c["appName"]=os.environ["APP_NAME"]
-          c["appId"]=os.environ["APP_ID"]
+          c["appName"]=name
+          c["appId"]=app_id
           c["webDir"]="dist"
-          p.write_text(json.dumps(c,ensure_ascii=False,indent=2)+"\\n")
+          p.write_text(json.dumps(c,ensure_ascii=False,indent=2)+"\n")
           g=Path("android/app/build.gradle")
-          s=g.read_text()
-          s=re.sub(r'applicationId ["\\'][^"\\']+["\\']', 'applicationId "'+os.environ["APP_ID"]+'"', s)
-          g.write_text(s)
+          lines=g.read_text().splitlines()
+          found=False
+          for i,line in enumerate(lines):
+              if line.strip().startswith("applicationId "):
+                  indent=line[:len(line)-len(line.lstrip())]
+                  lines[i]=indent+'applicationId "'+app_id+'"'
+                  found=True
+          if not found:
+              raise SystemExit("applicationId not found in android/app/build.gradle")
+          g.write_text("\n".join(lines)+"\n")
           v=Path("android/app/src/main/res/values/strings.xml")
           if v.exists():
-            t=v.read_text()
-            t=re.sub(r'(<string name="app_name">).*?(</string>)',lambda m:m.group(1)+os.environ["APP_NAME"]+m.group(2),t)
-            t=re.sub(r'(<string name="title_activity_main">).*?(</string>)',lambda m:m.group(1)+os.environ["APP_NAME"]+m.group(2),t)
-            v.write_text(t)
+              import re
+              t=v.read_text()
+              t=re.sub(r'(<string name="app_name">).*?(</string>)',lambda m:m.group(1)+name+m.group(2),t)
+              t=re.sub(r'(<string name="title_activity_main">).*?(</string>)',lambda m:m.group(1)+name+m.group(2),t)
+              v.write_text(t)
+          print("Configured",name,app_id)
           PY
 
       - name: Set up Node.js
