@@ -122,30 +122,22 @@ jobs:
         working-directory: native-app
         run: npx cap sync android
 
-      - name: Reapply driver display name after Capacitor sync
+      - name: Set driver label in Android manifest
         working-directory: native-app
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("android/app/src/main/res/values/strings.xml")
-          lines = p.read_text(encoding="utf-8").splitlines()
-          name = "Student Movement Tracker – Driver"
-          found = set()
-          for i, line in enumerate(lines):
-              if "<string" in line and "name=" in line and "app_name" in line:
-                  a, b = line.find(">"), line.rfind("</string>")
-                  if a >= 0 and b > a:
-                      lines[i] = line[:a+1] + name + line[b:]
-                      found.add("app_name")
-              elif "<string" in line and "name=" in line and "title_activity_main" in line:
-                  a, b = line.find(">"), line.rfind("</string>")
-                  if a >= 0 and b > a:
-                      lines[i] = line[:a+1] + name + line[b:]
-                      found.add("title_activity_main")
-          if "app_name" not in found:
-              raise SystemExit("Android app_name string was not found")
-          p.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          print("Android label set to:", name)
+          import re
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          content = p.read_text(encoding="utf-8")
+          label = "Student Movement Tracker – Driver"
+          content, count = re.subn(r'android:label="[^"]*"', 'android:label="' + label + '"', content, count=1)
+          if count == 0:
+              content, count = re.subn(r'<application\\b', '<application android:label="' + label + '"', content, count=1)
+          if count == 0:
+              raise SystemExit("Could not set Android application label")
+          p.write_text(content, encoding="utf-8")
+          print("Android manifest label set to:", label)
           PY
 
       - name: Build debug APK
