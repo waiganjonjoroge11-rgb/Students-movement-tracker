@@ -1,81 +1,87 @@
-name: Build Student Movement Tracker APK
+name: Build Student Movement Tracker APKs
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main]
     paths:
-      - 'Student-Movement-Tracker-Android-FIXED-BUILD.zip'
       - 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'
       - '.github/workflows/android-apk.yml'
-      - 'native-app/**'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build and verify driver APK
+    name: Build ${{ matrix.label }} APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Admin
+            app_name: Student Movement Tracker – Admin
+            app_id: com.samuel.studentmovementtracker.admin
+            artifact: Student-Movement-Tracker-Admin-APK
+          - label: School
+            app_name: Student Movement Tracker – School
+            app_id: com.samuel.studentmovementtracker.school
+            artifact: Student-Movement-Tracker-School-APK
+          - label: Driver
+            app_name: Student Movement Tracker – Driver
+            app_id: com.samuel.studentmovementtracker.driver
+            artifact: Student-Movement-Tracker-Driver-APK
     steps:
-      - name: Check out source
+      - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Extract uploaded project ZIP when present
+      - name: Extract Android source
         run: |
-          ZIP='Student-Movement-Tracker-Android-FIXED-BUILD.zip'
-          if [ ! -f "$ZIP" ]; then ZIP='Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'; fi
-          if [ -f "$ZIP" ]; then
-            mkdir -p /tmp/smt-source native-app
-            unzip -q "$ZIP" -d /tmp/smt-source
-            test -d /tmp/smt-source/student-movement-tracker
+          mkdir -p native-app
+          unzip -q 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip' -d /tmp/smt-source
+          if [ -d /tmp/smt-source/student-movement-tracker ]; then
             cp -a /tmp/smt-source/student-movement-tracker/. native-app/
+          else
+            cp -a /tmp/smt-source/. native-app/
           fi
-
-      - name: Verify native app source
-        run: |
           test -s native-app/package.json
           test -s native-app/package-lock.json
           test -s native-app/capacitor.config.json
           test -s native-app/src/main.js
           test -s native-app/android/gradlew
-          test -s native-app/android/gradle/wrapper/gradle-wrapper.jar
 
-      - name: Set driver app display name
+      - name: Configure app identity
         working-directory: native-app
+        env:
+          APP_NAME: ${{ matrix.app_name }}
+          APP_ID: ${{ matrix.app_id }}
         run: |
           python3 - <<'PY'
-          import json
+          import json, os, re
           from pathlib import Path
-          name = "Student Movement Tracker – Driver"
-          config = Path("capacitor.config.json")
-          data = json.loads(config.read_text())
-          data["appName"] = name
-          data["webDir"] = "dist"
-          config.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n")
-          for relative in [
-              "android/app/src/main/assets/capacitor.config.json",
-          ]:
-              path = Path(relative)
-              if path.exists():
-                  item = json.loads(path.read_text())
-                  item["appName"] = name
-                  path.write_text(json.dumps(item, ensure_ascii=False, indent=2) + "\\n")
-          strings = Path("android/app/src/main/res/values/strings.xml")
-          if strings.exists():
-              text = strings.read_text()
-              import re
-              text = re.sub(r'(<string name="app_name">).*?(</string>)', r'\\g<1>' + name + r'\\g<2>', text)
-              text = re.sub(r'(<string name="title_activity_main">).*?(</string>)', r'\\g<1>' + name + r'\\g<2>', text)
-              strings.write_text(text)
-          print("Configured app display name:", name)
+          p=Path("capacitor.config.json")
+          c=json.loads(p.read_text())
+          c["appName"]=os.environ["APP_NAME"]
+          c["appId"]=os.environ["APP_ID"]
+          c["webDir"]="dist"
+          p.write_text(json.dumps(c,ensure_ascii=False,indent=2)+"\\n")
+          g=Path("android/app/build.gradle")
+          s=g.read_text()
+          s=re.sub(r'applicationId ["\\'][^"\\']+["\\']', 'applicationId "'+os.environ["APP_ID"]+'"', s)
+          g.write_text(s)
+          v=Path("android/app/src/main/res/values/strings.xml")
+          if v.exists():
+            t=v.read_text()
+            t=re.sub(r'(<string name="app_name">).*?(</string>)',lambda m:m.group(1)+os.environ["APP_NAME"]+m.group(2),t)
+            t=re.sub(r'(<string name="title_activity_main">).*?(</string>)',lambda m:m.group(1)+os.environ["APP_NAME"]+m.group(2),t)
+            v.write_text(t)
           PY
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.12.0'
+          node-version: '24'
           cache: npm
           cache-dependency-path: native-app/package-lock.json
 
@@ -87,75 +93,40 @@ jobs:
           cache: gradle
           cache-dependency-path: native-app/android/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Use preinstalled Android SDK
+      - name: Install Android SDK
         run: |
-          test -n "$ANDROID_HOME"
-          test -x "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" || test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          echo "Android SDK: $ANDROID_HOME"
-          if [ -x "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" ]; then
-            echo "$ANDROID_HOME/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
-          else
-            echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          fi
+          yes | sdkmanager --licenses
+          sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
-      - name: Accept Android SDK licences
-        run: yes | sdkmanager --licenses
-
-      - name: Install Android SDK 36
-        run: sdkmanager --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
-
-      - name: Install locked JavaScript dependencies
-        working-directory: native-app
-        run: npm ci --no-audit --no-fund
-
-      - name: Build web application
-        working-directory: native-app
-        run: npm run build
-
-      - name: Prepare Capacitor web assets
+      - name: Install dependencies and build web assets
         working-directory: native-app
         run: |
-          mkdir -p www
-          cp -a dist/. www/
+          npm ci --no-audit --no-fund
+          npm run build
+          npx cap sync android
 
-      - name: Sync Capacitor Android project
-        working-directory: native-app
-        run: npx cap sync android
-
-      - name: Write valid driver Android strings
-        working-directory: native-app
-        run: |
-          cat > android/app/src/main/res/values/strings.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="app_name">Student Movement Tracker – Driver</string>
-              <string name="title_activity_main">Student Movement Tracker – Driver</string>
-              <string name="package_name">com.samuel.studentmovementtracker</string>
-              <string name="custom_url_scheme">com.samuel.studentmovementtracker</string>
-              <string name="capacitor_background_geolocation_notification_channel_name">Vehicle location tracking</string>
-          </resources>
-          EOF
-          grep -q 'Student Movement Tracker – Driver' android/app/src/main/res/values/strings.xml
-
-      - name: Build debug APK
+      - name: Build APK
         working-directory: native-app/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon assembleDebug
 
-      - name: Verify APK, application ID, and display name
+      - name: Verify APK identity
+        env:
+          APP_ID: ${{ matrix.app_id }}
+          APP_NAME: ${{ matrix.app_name }}
         run: |
           APK='native-app/android/app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.samuel.studentmovementtracker'"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "application-label:'Student Movement Tracker – Driver'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='$APP_ID'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "application-label:'$APP_NAME'"
           sha256sum "$APK"
           ls -lh "$APK"
 
-      - name: Upload installable driver APK
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Student-Movement-Tracker-Driver-APK
+          name: ${{ matrix.artifact }}
           path: native-app/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
