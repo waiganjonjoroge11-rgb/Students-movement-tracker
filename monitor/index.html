@@ -31,18 +31,20 @@ window.addEventListener('click', function(e) {
 </script>
 <script type="module">
 try {
-const [firebaseAppModule, firebaseAuthModule, firestoreModule, firebaseConfigModule, supabaseConfigModule] = await Promise.all([
-  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
-  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
-  import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"),
-  import("./firebase-config.js"),
-  import("../driver/supabase-config.js")
+const [firebaseAppModule, firebaseAuthModule, firestoreModule, firebaseConfigModule] = await Promise.all([
+  import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
+  import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
+  import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js"),
+  import("./firebase-config.js")
 ]);
 const {initializeApp}=firebaseAppModule;
 const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,deleteUser}=firebaseAuthModule;
 const {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc}=firestoreModule;
 const {firebaseConfig}=firebaseConfigModule;
-const {supabaseConfig}=supabaseConfigModule;
+// Photo uploads are optional: never let a missing photo-service config block administrator sign-in.
+const {supabaseConfig} = await import("../driver/supabase-config.js").catch(() => ({
+  supabaseConfig: { url: "", publishableKey: "" }
+}));
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=getAuth(driverApp),$=id=>document.getElementById(id);let datasets={},filtered={},refreshTimer=null;const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
 function explainAuthError(e){const code=e?.code||'';if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found')return 'Email or password is incorrect. Check both fields, or use Forgot password? to reset the password.';if(code==='auth/invalid-email')return 'Enter a valid email address.';if(code==='auth/too-many-requests')return 'Too many sign-in attempts. Wait a while, then try again or reset your password.';if(code==='auth/network-request-failed')return 'Network connection failed. Check your internet connection and try again.';if(code==='auth/user-disabled')return 'This administrator account is disabled. Contact the project owner.';return (code?code+': ':'')+(e?.message||'Sign-in failed.')}
 $('signin').onclick=async()=>{const email=$('email').value.trim().toLowerCase(),password=$('password').value;if(!email||!password){$('loginMsg').textContent='Enter your administrator email and password.';return}const b=$('signin');b.disabled=true;$('loginMsg').textContent='Signing in…';try{await signInWithEmailAndPassword(auth,email,password);$('loginMsg').textContent='Signed in. Loading administrator dashboard…'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
