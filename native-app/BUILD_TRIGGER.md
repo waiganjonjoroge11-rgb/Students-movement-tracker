@@ -1,1 +1,1 @@
-Android APK build trigger. Updated after repairing Android SDK setup.
+Android APK build requested. Source archive is extracted by the Android workflow.
