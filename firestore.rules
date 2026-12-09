@@ -17,7 +17,11 @@ service cloud.firestore {
         && resource.data.role == 'driver'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
     }
-    match /driver_public_profiles/{driverUid} {\n      allow read: if isAdmin() || isParent();\n      allow create, update: if isAdmin() || (signedIn() && request.auth.uid == driverUid && userRole() == 'driver');\n      allow delete: if isAdmin();\n    }\n    match /Students/{studentId} {
+    match /driver_public_profiles/{driverUid} {
+      allow read: if isAdmin() || isParent();
+      allow create, update: if isAdmin() || (signedIn() && request.auth.uid == driverUid && userRole() == 'driver');
+      allow delete: if isAdmin();
+    }\n    match /Students/{studentId} {
       allow read: if isDriverOrAdmin() || (isParent() && (resource.data.parentUid == request.auth.uid || studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds));
       allow create, update, delete: if isAdmin();
     }
