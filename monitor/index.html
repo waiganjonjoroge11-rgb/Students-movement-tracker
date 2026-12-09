@@ -40,14 +40,19 @@ const [firebaseAppModule, firebaseAuthModule, firebaseConfigModule] = await Prom
 const {initializeApp}=firebaseAppModule;
 const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,deleteUser}=firebaseAuthModule;
 const {firebaseConfig}=firebaseConfigModule;
-// Photo uploads are optional: never let a missing photo-service config block administrator sign-in.
-const {supabaseConfig} = await import("../driver/supabase-config.js").catch(() => ({
-  supabaseConfig: { url: "", publishableKey: "" }
-}));
+// Initialise sign-in before loading any optional photo-upload configuration.
+let supabaseConfig = { url: "", publishableKey: "" };
 const app=initializeApp(firebaseConfig),auth=getAuth(app),$=id=>document.getElementById(id);
 $('signin').onclick=async()=>{const email=$('email').value.trim().toLowerCase(),password=$('password').value;if(!email||!password){$('loginMsg').textContent='Enter your administrator email and password.';return}const b=$('signin');b.disabled=true;$('loginMsg').textContent='Signing in…';try{await signInWithEmailAndPassword(auth,email,password);$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logout').classList.remove('hidden');$('loginMsg').textContent='Signed in. Loading administrator dashboard…'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
 $('resetPassword').onclick=async()=>{const email=$('email').value.trim().toLowerCase();if(!email){$('loginMsg').textContent='Enter your administrator email first, then tap Forgot password?';return}const b=$('resetPassword');b.disabled=true;try{await sendPasswordResetEmail(auth,email);$('loginMsg').textContent='Password reset email sent to '+email+'. Check your inbox and spam folder.'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
 window.__adminLoginReady=true;
+// Load optional photo configuration only after the sign-in controls are live.
+try {
+  const photoConfigModule = await import("../driver/supabase-config.js");
+  supabaseConfig = photoConfigModule.supabaseConfig || supabaseConfig;
+} catch (photoConfigError) {
+  console.warn("Optional driver photo configuration unavailable:", photoConfigError);
+}
 // Firestore is loaded only after the independent authentication controls are active.
 const firestoreModule=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
 const {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc}=firestoreModule;
