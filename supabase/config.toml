@@ -1,0 +1,2 @@
+[functions.driver-photo-upload]
+verify_jwt = false
