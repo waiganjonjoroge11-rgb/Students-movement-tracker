@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and verify Android APK
+    name: Build and verify driver APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -41,6 +41,35 @@ jobs:
           test -s native-app/src/main.js
           test -s native-app/android/gradlew
           test -s native-app/android/gradle/wrapper/gradle-wrapper.jar
+
+      - name: Set driver app display name
+        working-directory: native-app
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          name = "Student Movement Tracker – Driver"
+          config = Path("capacitor.config.json")
+          data = json.loads(config.read_text())
+          data["appName"] = name
+          config.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n")
+          for relative in [
+              "android/app/src/main/assets/capacitor.config.json",
+          ]:
+              path = Path(relative)
+              if path.exists():
+                  item = json.loads(path.read_text())
+                  item["appName"] = name
+                  path.write_text(json.dumps(item, ensure_ascii=False, indent=2) + "\\n")
+          strings = Path("android/app/src/main/res/values/strings.xml")
+          if strings.exists():
+              text = strings.read_text()
+              import re
+              text = re.sub(r'(<string name="app_name">).*?(</string>)', r'\\g<1>' + name + r'\\g<2>', text)
+              text = re.sub(r'(<string name="title_activity_main">).*?(</string>)', r'\\g<1>' + name + r'\\g<2>', text)
+              strings.write_text(text)
+          print("Configured app display name:", name)
+          PY
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -92,18 +121,19 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Verify APK and application ID
+      - name: Verify APK, application ID, and display name
         run: |
           APK='native-app/android/app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.samuel.studentmovementtracker'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "application-label:'Student Movement Tracker – Driver'"
           sha256sum "$APK"
           ls -lh "$APK"
 
-      - name: Upload installable APK
+      - name: Upload installable driver APK
         uses: actions/upload-artifact@v4
         with:
-          name: Student-Movement-Tracker-Android-APK
+          name: Student-Movement-Tracker-Driver-APK
           path: native-app/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
