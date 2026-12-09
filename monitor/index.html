@@ -12,6 +12,23 @@
 <section class="panel"><h2>Student pickup register</h2><div class="scroll"><table><thead><tr><th>Student</th><th>Status</th><th>Driver</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="pickups"></tbody></table></div></section>
 <section class="panel"><h2>Driver attendance</h2><div class="scroll"><table><thead><tr><th>Driver</th><th>Action</th><th>Vehicle</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="attendance"></tbody></table></div></section>
 <section class="panel"><h2>Automatic movement history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Student</th><th>Driver</th><th>Route</th><th>Location</th><th>Date / time</th><th>Action</th></tr></thead><tbody id="history"></tbody></table></div></section></div></main>
+<script>
+window.__adminLoginReady = false;
+window.addEventListener('error', function(e) {
+  var box = document.getElementById('loginMsg');
+  if (box && !window.__adminLoginReady) box.textContent = 'Administrator page could not start: ' + (e.message || 'A required script failed to load') + '. Reload the page or send this message to support.';
+});
+window.addEventListener('unhandledrejection', function(e) {
+  var box = document.getElementById('loginMsg');
+  if (box && !window.__adminLoginReady) box.textContent = 'Administrator page startup failed: ' + (e.reason && (e.reason.message || e.reason) || 'Unknown error') + '. Check your connection and reload.';
+});
+window.addEventListener('click', function(e) {
+  if (e.target && e.target.id === 'signin' && !window.__adminLoginReady) {
+    var box = document.getElementById('loginMsg');
+    if (box) box.textContent = 'The administrator sign-in service did not finish loading. Check your internet connection, reload the page, and send a screenshot if this message remains.';
+  }
+}, true);
+</script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,deleteUser} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
@@ -21,6 +38,7 @@ import {supabaseConfig} from '../driver/supabase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=getAuth(driverApp),$=id=>document.getElementById(id);let datasets={},filtered={},refreshTimer=null;const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
 function explainAuthError(e){const code=e?.code||'';if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found')return 'Email or password is incorrect. Check both fields, or use Forgot password? to reset the password.';if(code==='auth/invalid-email')return 'Enter a valid email address.';if(code==='auth/too-many-requests')return 'Too many sign-in attempts. Wait a while, then try again or reset your password.';if(code==='auth/network-request-failed')return 'Network connection failed. Check your internet connection and try again.';if(code==='auth/user-disabled')return 'This administrator account is disabled. Contact the project owner.';return (code?code+': ':'')+(e?.message||'Sign-in failed.')}
 $('signin').onclick=async()=>{const email=$('email').value.trim().toLowerCase(),password=$('password').value;if(!email||!password){$('loginMsg').textContent='Enter your administrator email and password.';return}const b=$('signin');b.disabled=true;$('loginMsg').textContent='Signing in…';try{await signInWithEmailAndPassword(auth,email,password);$('loginMsg').textContent='Signed in. Loading administrator dashboard…'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
+window.__adminLoginReady=true;
 $('resetPassword').onclick=async()=>{const email=$('email').value.trim().toLowerCase();if(!email){$('loginMsg').textContent='Enter your administrator email first, then tap Forgot password?';return}const b=$('resetPassword');b.disabled=true;try{await sendPasswordResetEmail(auth,email);$('loginMsg').textContent='Password reset email sent to '+email+'. Check your inbox and spam folder.'}catch(e){$('loginMsg').textContent=explainAuthError(e)}finally{b.disabled=false}};
 $('logout').onclick=()=>signOut(auth);
 onAuthStateChanged(auth,async u=>{if(u){try{const email=(u.email||'').trim().toLowerCase();if(email!=='waiganjoinfinix@gmail.com'){const profile=await getDoc(doc(db,'users',u.uid));if(!profile.exists()||String(profile.data().role||'').toLowerCase()!=='admin'){$('loginMsg').textContent='Access denied: '+email+' is signed in, but its Firestore users profile is not assigned role admin. Ask the primary administrator to grant the admin role.';await signOut(auth);return}}}catch(e){$('loginMsg').textContent='Signed in, but administrator permission could not be verified: '+(e.code||e.message);await signOut(auth);return}}$('login').classList.toggle('hidden',!!u);$('dashboard').classList.toggle('hidden',!u);$('logout').classList.toggle('hidden',!u);if(u){await refresh();await refreshDrivers();if(new URLSearchParams(location.search).get('download')==='csv'){history.replaceState(null,'',location.pathname+location.hash);downloadReportCSV()}if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(document.visibilityState==='visible')refresh()},30000)}else{if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null}});
