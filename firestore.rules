@@ -18,7 +18,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
     }
     match /Students/{studentId} {
-      allow read: if isDriverOrAdmin() || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow read: if isDriverOrAdmin() || (isParent() && (resource.data.parentUid == request.auth.uid || studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds));
       allow create, update, delete: if isAdmin();
     }
     match /attendance/{recordId} {
