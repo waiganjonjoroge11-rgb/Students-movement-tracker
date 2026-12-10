@@ -27,7 +27,7 @@ function stopTracking() {
 }
 
 start?.addEventListener("click", () => {
-  if (!currentUser) { status.textContent = "Sign in before starting GPS."; return; }
+  if (!currentUser) { status.textContent = "Sign in before starting GPS."; return; }\n  if (!document.getElementById("gpsStudent")?.value) { status.textContent = "Select the child being transported so their parent can see the live map."; return; }
   if (!("geolocation" in navigator)) { status.textContent = "This browser does not support GPS location."; return; }
   if (!window.isSecureContext) { status.textContent = "GPS requires a secure HTTPS website."; return; }
   if (watchId !== null) return;
