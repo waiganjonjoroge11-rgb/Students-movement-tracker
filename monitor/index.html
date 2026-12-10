@@ -28,21 +28,13 @@ window.addEventListener('unhandledrejection', function(e) {
 <script type="module">
 try {
 // Load Firebase Authentication independently so a Firestore/dashboard failure cannot disable sign-in.
-async function loadFirebaseSdk(name) {
-  const versions = ["10.14.1", "10.12.2"];
-  let lastError;
-  for (const version of versions) {
-    try {
-      return await import("https://www.gstatic.com/firebasejs/" + version + "/firebase-" + name + ".js");
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw new Error("Could not load Firebase " + name + " SDK from either supported CDN version. Check the internet connection, content blockers, and browser access to www.gstatic.com. " + (lastError?.message || ""));
-}
+// All Firebase SDK modules must use exactly the same version. Mixing app/auth 10.14.1
+// with Firestore 10.12.2 can leave the Firestore component unregistered on this app.
+const FIREBASE_SDK_VERSION = "10.14.1";
+const firebaseCdn = "https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/";
 const [firebaseAppModule, firebaseAuthModule, firebaseConfigModule] = await Promise.all([
-  loadFirebaseSdk("app"),
-  loadFirebaseSdk("auth"),
+  import(firebaseCdn + "firebase-app.js"),
+  import(firebaseCdn + "firebase-auth.js"),
   import("./firebase-config.js")
 ]);
 const {initializeApp}=firebaseAppModule;
@@ -62,7 +54,7 @@ try {
   console.warn("Optional driver photo configuration unavailable:", photoConfigError);
 }
 // Firestore is loaded only after the independent authentication controls are active.
-const firestoreModule=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+const firestoreModule=await import(firebaseCdn + "firebase-firestore.js");
 const {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc}=firestoreModule;
 const db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=initializeAuth(driverApp,{persistence:browserLocalPersistence});let datasets={},filtered={},refreshTimer=null,liveTimer=null,liveLocations=[];const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
 function explainAuthError(e){const code=e?.code||'';if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found')return 'Email or password is incorrect. Check both fields, or use Forgot password? to reset the password.';if(code==='auth/invalid-email')return 'Enter a valid email address.';if(code==='auth/too-many-requests')return 'Too many sign-in attempts. Wait a while, then try again or reset your password.';if(code==='auth/network-request-failed')return 'Network connection failed. Check your internet connection and try again.';if(code==='auth/user-disabled')return 'This administrator account is disabled. Contact the project owner.';return (code?code+': ':'')+(e?.message||'Sign-in failed.')}
