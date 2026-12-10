@@ -27,7 +27,8 @@ function stopTracking() {
 }
 
 start?.addEventListener("click", () => {
-  if (!currentUser) { status.textContent = "Sign in before starting GPS."; return; }\n  if (!document.getElementById("gpsStudent")?.value) { status.textContent = "Select the child being transported so their parent can see the live map."; return; }
+  if (!currentUser) { status.textContent = "Sign in before starting GPS."; return; }
+  if (!document.getElementById("gpsStudent")?.value) { status.textContent = "Select the child being transported so their parent can see the live map."; return; }
   if (!("geolocation" in navigator)) { status.textContent = "This browser does not support GPS location."; return; }
   if (!window.isSecureContext) { status.textContent = "GPS requires a secure HTTPS website."; return; }
   if (watchId !== null) return;
@@ -39,6 +40,8 @@ start?.addEventListener("click", () => {
     try {
       await addDoc(collection(db, "movement_history"), {
         type: "vehicle-location",
+        studentId: document.getElementById("gpsStudent")?.value || "",
+        studentName: document.getElementById("gpsStudent")?.selectedOptions?.[0]?.textContent || "",
         driverUid: currentUser.uid,
         driverEmail: currentUser.email || "",
         vehicle: document.getElementById("vehicle")?.value.trim() || "",
