@@ -53,6 +53,16 @@ exports.permanentlyDeleteDriver = onCall({ timeoutSeconds: 540, memory: "512MiB"
     }
   }
 
+  // Remove the Authentication identity first. Keep the Firestore driver profile
+  // until all data cleanup succeeds so an administrator can safely retry failures.
+  try {
+    await getAuth().deleteUser(driverUid);
+  } catch (error) {
+    if (error.code !== "auth/user-not-found") {
+      throw new HttpsError("internal", "The Firebase login could not be deleted; no driver records were removed.", { code: error.code });
+    }
+  }
+
   const refs = [
     ...refsByPath.values(),
     db.collection("driver_public_profiles").doc(driverUid),
@@ -62,14 +72,6 @@ exports.permanentlyDeleteDriver = onCall({ timeoutSeconds: 540, memory: "512MiB"
     const batch = db.batch();
     for (const ref of refs.slice(offset, offset + 450)) batch.delete(ref);
     await batch.commit();
-  }
-
-  try {
-    await getAuth().deleteUser(driverUid);
-  } catch (error) {
-    if (error.code !== "auth/user-not-found") {
-      throw new HttpsError("internal", "Driver records were removed, but the Firebase login could not be deleted. Retry or inspect Firebase Authentication.", { code: error.code });
-    }
   }
 
   return { success: true, deletedRecords: refsByPath.size };
