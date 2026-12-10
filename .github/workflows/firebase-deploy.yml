@@ -46,7 +46,7 @@ jobs:
         run: firebase projects:list --project student-movement-tracker
 
       - name: Deploy driver and administrator portals
-        run: firebase deploy --only hosting --project student-movement-tracker --non-interactive
+        run: firebase deploy --only hosting,functions --project student-movement-tracker --non-interactive
 
   deploy-firestore-rules:
     name: Deploy Firestore security rules
