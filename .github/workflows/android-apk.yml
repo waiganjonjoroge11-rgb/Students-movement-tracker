@@ -24,10 +24,14 @@ jobs:
             app_name: Student Movement Tracker – Admin
             app_id: com.samuel.studentmovementtracker.admin
             artifact: Student-Movement-Tracker-Admin-APK
-          - label: School
-            app_name: Student Movement Tracker – School
+          - label: Parent
+            app_name: Student Movement Tracker – Parent
+            app_id: com.samuel.studentmovementtracker.parent
+            artifact: Student-Movement-Tracker-Parent-APK
+          - label: School Management
+            app_name: Student Movement Tracker – School Management
             app_id: com.samuel.studentmovementtracker.school
-            artifact: Student-Movement-Tracker-School-APK
+            artifact: Student-Movement-Tracker-School-Management-APK
           - label: Driver
             app_name: Student Movement Tracker – Driver
             app_id: com.samuel.studentmovementtracker.driver
