@@ -39,7 +39,8 @@ import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/10.
 import {onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);\nconst functions=getFunctions(app),deleteSchoolUser=httpsCallable(functions,'permanentlyDeleteSchoolUser');
+const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
+const functions=getFunctions(app),deleteSchoolUser=httpsCallable(functions,'permanentlyDeleteSchoolUser');
 let profile=null,students=[],drivers=[],parents=[];
 function status(id,msg){$(id).textContent=msg}
 function row(body,values,action){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}if(action){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.background='#a52828';b.style.width='auto';b.onclick=action.onClick;td.append(b);tr.append(td)}body.append(tr)}
