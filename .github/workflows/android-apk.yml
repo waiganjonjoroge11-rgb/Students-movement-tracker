@@ -158,6 +158,34 @@ jobs:
           </body>
           </html>
           HTML
+          elif [ "$APP_ROLE" = "School Management" ]; then
+            cat > dist/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <meta name="theme-color" content="#102f4e">
+            <title>Student Movement Tracker — School Management</title>
+            <style>
+              html,body{margin:0;width:100%;height:100%;font:16px system-ui,Arial,sans-serif;background:#f3f6fa;color:#172b3a}
+              main{min-height:100%;display:grid;place-items:center;padding:24px;box-sizing:border-box;text-align:center}
+              a{color:#145b91;font-weight:650}
+            </style>
+          </head>
+          <body>
+            <main>
+              <div>
+                <h2>Opening School Management Portal…</h2>
+                <p>If it does not open automatically, <a href="https://student-movement-admin.web.app/school/">tap here to continue</a>.</p>
+              </div>
+            </main>
+            <script>
+              location.replace("https://student-movement-admin.web.app/school/");
+            </script>
+          </body>
+          </html>
+          HTML
           elif [ "$APP_ROLE" = "Driver" ]; then
             cat > dist/index.html <<'HTML'
           <!doctype html>
