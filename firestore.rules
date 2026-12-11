@@ -1,3 +1,4 @@
+// School-owned records are isolated by schoolId; records without schoolId remain central-admin-only.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
