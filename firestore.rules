@@ -18,7 +18,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId;
     }
-    function schoolOwnedCreate() {
+    function assignedStudent(studentId) {\n      return isDriver()\n        && exists(/databases/$(database)/documents/Students/$(studentId))\n        && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId == profile().schoolId\n        && get(/databases/$(database)/documents/Students/$(studentId)).data.assignedDriverUid == request.auth.uid;\n    }\n    function schoolOwnedCreate() {
       return isSchoolManager() && request.resource.data.schoolId == mySchoolId();
     }
     match /schools/{schoolId} {
@@ -66,7 +66,7 @@ service cloud.firestore {
     }
     match /pickup_records/{recordId} {
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
-        && request.resource.data.schoolId == profile().schoolId && linkedStudent(request.resource.data.studentId))
+        && request.resource.data.schoolId == profile().schoolId && assignedStudent(request.resource.data.studentId))
         || schoolOwnedCreate();
       allow read: if isAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.schoolId == profile().schoolId && resource.data.driverUid == request.auth.uid)
