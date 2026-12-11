@@ -97,68 +97,60 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
   }
   const role = user.get("role");
   const email = String(user.get("email") || "").trim().toLowerCase();
-  const refs = new Map();
+  const recordRefs = new Map();
   if (role === "driver") {
     for (const name of DRIVER_RECORD_COLLECTIONS) {
       const col = db.collection(name);
-      const queries = [col.where("schoolId", "==", schoolId).where("driverUid", "==", uid)];
-      if (email) queries.push(col.where("schoolId", "==", schoolId).where("driverEmail", "==", email));
+      const queries = [col.where("driverUid", "==", uid)];
+      if (email) queries.push(col.where("driverEmail", "==", email));
       const results = await Promise.all(queries.map(q => q.get()));
-      for (const result of results) for (const d of result.docs) refs.set(d.ref.path, d.ref);
-    }
-  }
-  const studentCollections = ["Students", "students"];
-  const relatedStudents = [];
-  for (const name of studentCollections) {
-    const col = db.collection(name);
-    const field = role === "driver" ? "schoolId" : "schoolId";
-    const snap = await col.where(field, "==", schoolId).get();
-    for (const student of snap.docs) {
-      const data = student.data();
-      if (role === "driver" && [data.driverUid, data.assignedDriverUid].includes(uid)) {
-        relatedStudents.push({ ref: student.ref, data });
-      } else if (role === "parent" && (data.parentUid === uid || data.parentEmail === email)) {
-        relatedStudents.push({ ref: student.ref, data });
+      for (const result of results) {
+        for (const d of result.docs) {
+          if (d.get("schoolId") === schoolId) recordRefs.set(d.ref.path, d.ref);
+        }
       }
     }
   }
+  const relatedStudents = [];
+  for (const name of ["Students", "students"]) {
+    const snap = await db.collection(name).where("schoolId", "==", schoolId).get();
+    for (const student of snap.docs) {
+      const data = student.data();
+      const matches = role === "driver"
+        ? data.driverUid === uid || data.assignedDriverUid === uid
+        : data.parentUid === uid || (email && data.parentEmail === email);
+      if (matches) relatedStudents.push({ ref: student.ref, data });
+    }
+  }
+  // Delete the Firebase login first. If a later Firestore write fails, the
+  // profile remains and this callable can safely be retried.
   try { await getAuth().deleteUser(uid); }
   catch (error) {
-    if (error.code !== "auth/user-not-found") throw new HttpsError("internal", "Could not delete the login; no school records were changed.", { code: error.code });
-  }
-  const writes = [...refs.values()];
-  writes.push(db.collection("driver_public_profiles").doc(uid), userRef);
-  for (const item of relatedStudents) {
-    const next = { ...item.data };
-    if (role === "driver") {
-      if (next.driverUid === uid) next.driverUid = "";
-      if (next.assignedDriverUid === uid) next.assignedDriverUid = "";
-    } else {
-      if (next.parentUid === uid) delete next.parentUid;
-      if (next.parentEmail === email) delete next.parentEmail;
-      delete next.parentName;
+    if (error.code !== "auth/user-not-found") {
+      throw new HttpsError("internal", "Could not delete the login; no school records were changed.", { code: error.code });
     }
-    writes.push({ update: async () => item.ref.set(next, { merge: false }) });
   }
-  for (let i = 0; i < writes.length; i += 400) {
+  const deleteRefs = [...recordRefs.values(), db.collection("driver_public_profiles").doc(uid), userRef];
+  for (let i = 0; i < deleteRefs.length; i += 450) {
     const batch = db.batch();
-    for (const item of writes.slice(i, i + 400)) {
-      if (typeof item.update === "function") continue;
-      batch.delete(item);
+    for (const ref of deleteRefs.slice(i, i + 450)) batch.delete(ref);
+    await batch.commit();
+  }
+  for (let i = 0; i < relatedStudents.length; i += 450) {
+    const batch = db.batch();
+    for (const item of relatedStudents.slice(i, i + 450)) {
+      const next = { ...item.data };
+      if (role === "driver") {
+        if (next.driverUid === uid) next.driverUid = "";
+        if (next.assignedDriverUid === uid) next.assignedDriverUid = "";
+      } else {
+        if (next.parentUid === uid) delete next.parentUid;
+        if (email && next.parentEmail === email) delete next.parentEmail;
+        delete next.parentName;
+      }
+      batch.set(item.ref, next);
     }
     await batch.commit();
   }
-  for (const item of relatedStudents) {
-    const next = { ...item.data };
-    if (role === "driver") {
-      if (next.driverUid === uid) next.driverUid = "";
-      if (next.assignedDriverUid === uid) next.assignedDriverUid = "";
-    } else {
-      if (next.parentUid === uid) delete next.parentUid;
-      if (next.parentEmail === email) delete next.parentEmail;
-      delete next.parentName;
-    }
-    await item.ref.set(next, { merge: false });
-  }
-  return { success: true, role, deletedMovementRecords: refs.size };
+  return { success: true, role, deletedMovementRecords: recordRefs.size };
 });
