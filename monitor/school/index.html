@@ -55,11 +55,11 @@ async function deleteSchoolStudent(student){
     const refs=new Map();
     for(const collectionName of ['attendance','pickup_records','movement_history','movements']){
       const col=collection(db,collectionName);
-      const [byId,byStudent]=await Promise.all([
-        getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentId','==',student.id))),
-        getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentIds','array-contains',student.id)))
-      ]);
-      for(const snap of [byId,byStudent])for(const d of snap.docs)refs.set(d.ref.path,d.ref);
+      const schoolRecords=await getDocs(query(col,where('schoolId','==',profile.schoolId)));
+      for(const d of schoolRecords.docs){
+        const data=d.data();
+        if(data.studentId===student.id||(Array.isArray(data.studentIds)&&data.studentIds.includes(student.id)))refs.set(d.ref.path,d.ref);
+      }
     }
     const studentRefs=[doc(db,'Students',student.id),doc(db,'students',student.id)];
     for(const ref of studentRefs){const snap=await getDoc(ref);if(snap.exists()&&snap.data().schoolId===profile.schoolId)refs.set(ref.path,ref)}
