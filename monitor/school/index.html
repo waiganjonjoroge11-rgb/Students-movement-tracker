@@ -11,9 +11,9 @@
 <div class="panel"><h2>Register student</h2><form id="studentForm" class="grid"><input id="studentName" placeholder="Student full name" required><input id="studentClass" placeholder="Class / grade"><input id="studentRoute" placeholder="Route"><input id="parentContact" placeholder="Parent contact"><select id="assignedDriver"><option value="">Assign driver (optional)</option></select><button>Add student</button></form><div id="studentMsg" class="status"></div></div>
 <div class="panel"><h2>Register driver</h2><form id="driverForm" class="grid"><input id="driverName" placeholder="Driver full name" required><input id="driverEmail" type="email" placeholder="Driver email" required><input id="driverPhone" placeholder="Phone number"><input id="driverVehicle" placeholder="Vehicle registration"><input id="driverPassword" type="password" minlength="6" placeholder="Temporary password (6+ characters)" required><button>Create driver account</button></form><div id="driverMsg" class="status"></div></div>
 <div class="panel"><h2>Register parent / guardian</h2><form id="parentForm" class="grid"><input id="parentName" placeholder="Parent full name" required><input id="parentEmail" type="email" placeholder="Parent email" required><input id="parentPhone" placeholder="Phone number"><input id="parentPassword" type="password" minlength="6" placeholder="Temporary password (6+ characters)" required><select id="parentStudent" required><option value="">Choose child</option></select><button>Create parent account and link child</button></form><div id="parentMsg" class="status"></div></div>
-<div class="panel"><h2>Students in this school</h2><div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th>Route</th><th>Parent contact</th><th>Assigned driver</th></tr></thead><tbody id="students"></tbody></table></div></div>
-<div class="panel"><h2>Drivers in this school</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Vehicle</th></tr></thead><tbody id="drivers"></tbody></table></div></div>
-<div class="panel"><h2>Parents in this school</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Linked child</th></tr></thead><tbody id="parents"></tbody></table></div></div>
+<div class="panel"><h2>Students in this school</h2><div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th>Route</th><th>Parent contact</th><th>Assigned driver</th><th>Action</th></tr></thead><tbody id="students"></tbody></table></div></div>
+<div class="panel"><h2>Drivers in this school</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Vehicle</th><th>Action</th></tr></thead><tbody id="drivers"></tbody></table></div></div>
+<div class="panel"><h2>Parents in this school</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Linked child</th><th>Action</th></tr></thead><tbody id="parents"></tbody></table></div></div>
 
 <div class="panel" id="movementPanel">
 <h2>Driver movement map & activity</h2>
@@ -33,20 +33,54 @@
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import {firebaseConfig} from '../firebase-config.js';
-import {getFunctions} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js';
+import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js';
 import {onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
+const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);\nconst functions=getFunctions(app),deleteSchoolUser=httpsCallable(functions,'permanentlyDeleteSchoolUser');
 let profile=null,students=[],drivers=[],parents=[];
 function status(id,msg){$(id).textContent=msg}
-function row(body,values){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}body.append(tr)}
+function row(body,values,action){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}if(action){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.background='#a52828';b.style.width='auto';b.onclick=action.onClick;td.append(b);tr.append(td)}body.append(tr)}
 $('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);status('loginMsg','Signed in.')}catch(e){status('loginMsg',e.message)}};
 $('logout').onclick=()=>signOut(auth);
 onAuthStateChanged(auth,async user=>{if(!user){$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}try{const snap=await getDoc(doc(db,'users',user.uid));if(!snap.exists()||snap.data().role!=='school_management'||snap.data().active===false||!snap.data().schoolId)throw new Error('This account is not an active school-management account.');profile={uid:user.uid,...snap.data()};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;await refresh();await loadSchoolMovement()}catch(e){status('loginMsg',e.message);await signOut(auth)}});
-async function refresh(){const sid=profile.schoolId;const [ss,ds,ps]=await Promise.all([getDocs(query(collection(db,'Students'),where('schoolId','==',sid))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','driver'))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','parent')))]);students=ss.docs.map(d=>({id:d.id,...d.data()}));drivers=ds.docs.map(d=>({id:d.id,...d.data()}));parents=ps.docs.map(d=>({id:d.id,...d.data()}));const driverSelect=$('assignedDriver'),previous=driverSelect.value;driverSelect.innerHTML='<option value="">Assign driver (optional)</option>';drivers.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name||d.email;driverSelect.append(o)});if(previous)driverSelect.value=previous;const sb=$('students');sb.innerHTML='';for(const s of students){const d=drivers.find(x=>x.id===(s.driverUid||s.assignedDriverUid));row(sb,[s.name||s.fullName,s.className,s.route,s.parentContact,d?.name])}const dbod=$('drivers');dbod.innerHTML='';drivers.forEach(d=>row(dbod,[d.name,d.email,d.phone,d.vehicle]));const pb=$('parents');pb.innerHTML='';parents.forEach(p=>{const child=students.find(s=>(p.studentIds||[]).includes(s.id));row(pb,[p.name,p.email,p.phone,child?.name])});const sel=$('parentStudent');sel.innerHTML='<option value="">Choose child</option>';students.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.id;sel.append(o)})}
+
+async function deleteSchoolStudent(student){
+  const name=student.name||student.fullName||student.id;
+  if(!confirm('Permanently delete '+name+' and the school movement, attendance and pickup records linked to this student? This cannot be undone.'))return;
+  try{
+    status('studentMsg','Deleting student and linked records…');
+    const refs=new Map();
+    for(const collectionName of ['attendance','pickup_records','movement_history','movements']){
+      const col=collection(db,collectionName);
+      const [byId,byStudent]=await Promise.all([
+        getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentId','==',student.id))),
+        getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentIds','array-contains',student.id)))
+      ]);
+      for(const snap of [byId,byStudent])for(const d of snap.docs)refs.set(d.ref.path,d.ref);
+    }
+    const studentRefs=[doc(db,'Students',student.id),doc(db,'students',student.id)];
+    for(const ref of studentRefs){const snap=await getDoc(ref);if(snap.exists()&&snap.data().schoolId===profile.schoolId)refs.set(ref.path,ref)}
+    const all=[...refs.values()];
+    for(let i=0;i<all.length;i+=450){const batch=writeBatch(db);all.slice(i,i+450).forEach(ref=>batch.delete(ref));await batch.commit()}
+    status('studentMsg','Student and '+Math.max(0,all.length-1)+' linked records deleted.');
+    await refresh();await loadSchoolMovement();
+  }catch(err){status('studentMsg','Student deletion failed: '+err.message)}
+}
+async function deleteSchoolAccount(person,role){
+  const name=person.name||person.email||person.id;
+  if(!confirm('Permanently delete this '+role+' account ('+name+') from '+profile.schoolName+'? The Firebase login will be deleted too.'))return;
+  const messageId=role==='driver'?'driverMsg':'parentMsg';
+  status(messageId,'Deleting '+role+' account…');
+  try{
+    await deleteSchoolUser({uid:person.id});
+    status(messageId,'The '+role+' account and login have been permanently deleted.');
+    await refresh();await loadSchoolMovement();
+  }catch(err){status(messageId,'Could not delete '+role+': '+(err.message||'Unknown error'))}
+}
+\nasync function refresh(){const sid=profile.schoolId;const [ss,ds,ps]=await Promise.all([getDocs(query(collection(db,'Students'),where('schoolId','==',sid))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','driver'))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','parent')))]);students=ss.docs.map(d=>({id:d.id,...d.data()}));drivers=ds.docs.map(d=>({id:d.id,...d.data()}));parents=ps.docs.map(d=>({id:d.id,...d.data()}));const driverSelect=$('assignedDriver'),previous=driverSelect.value;driverSelect.innerHTML='<option value="">Assign driver (optional)</option>';drivers.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name||d.email;driverSelect.append(o)});if(previous)driverSelect.value=previous;const sb=$('students');sb.innerHTML='';for(const s of students){const d=drivers.find(x=>x.id===(s.driverUid||s.assignedDriverUid));row(sb,[s.name||s.fullName,s.className,s.route,s.parentContact,d?.name],{label:'Delete',onClick:()=>deleteSchoolStudent(s)})}const dbod=$('drivers');dbod.innerHTML='';drivers.forEach(d=>row(dbod,[d.name,d.email,d.phone,d.vehicle],{label:'Delete',onClick:()=>deleteSchoolAccount(d,'driver')}));const pb=$('parents');pb.innerHTML='';parents.forEach(p=>{const child=students.find(s=>(p.studentIds||[]).includes(s.id));row(pb,[p.name,p.email,p.phone,child?.name],{label:'Delete',onClick:()=>deleteSchoolAccount(p,'parent')})});const sel=$('parentStudent');sel.innerHTML='<option value="">Choose child</option>';students.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.id;sel.append(o)})}
 $('studentForm').onsubmit=async e=>{e.preventDefault();const name=$('studentName').value.trim();try{await addDoc(collection(db,'Students'),{name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),schoolId:profile.schoolId,assignedDriverUid:$('assignedDriver').value||'',driverUid:$('assignedDriver').value||'',active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});$('studentForm').reset();status('studentMsg','Student added to '+profile.schoolName+'.');await refresh()}catch(err){status('studentMsg','Could not add student: '+err.message)}};
 $('driverForm').onsubmit=async e=>{e.preventDefault();const b=$('driverForm').querySelector('button');b.disabled=true;let created=null;try{const email=$('driverEmail').value.trim().toLowerCase(),name=$('driverName').value.trim();const cred=await createUserWithEmailAndPassword(secondaryAuth,email,$('driverPassword').value);created=cred.user;const data={uid:created.uid,name,email,phone:$('driverPhone').value.trim(),vehicle:$('driverVehicle').value.trim(),role:'driver',schoolId:profile.schoolId,active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};await setDoc(doc(db,'users',created.uid),data);await setDoc(doc(db,'driver_public_profiles',created.uid),{uid:created.uid,name,email,phone:data.phone,vehicle:data.vehicle,schoolId:profile.schoolId});await signOut(secondaryAuth);$('driverForm').reset();status('driverMsg','Driver account created and assigned to this school.');await refresh()}catch(err){status('driverMsg','Driver creation failed: '+err.message);if(created)status('driverMsg','Login may have been created; contact central admin before retrying. '+err.message)}finally{b.disabled=false}};
 $('parentForm').onsubmit=async e=>{e.preventDefault();const b=$('parentForm').querySelector('button');b.disabled=true;let created=null;try{const student=students.find(s=>s.id===$('parentStudent').value);if(!student)throw new Error('Choose a child from this school.');const email=$('parentEmail').value.trim().toLowerCase(),name=$('parentName').value.trim();const cred=await createUserWithEmailAndPassword(secondaryAuth,email,$('parentPassword').value);created=cred.user;await setDoc(doc(db,'users',created.uid),{uid:created.uid,name,email,phone:$('parentPhone').value.trim(),role:'parent',schoolId:profile.schoolId,studentIds:[student.id],active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,'Students',student.id),{parentUid:created.uid,parentEmail:email,parentName:name});await signOut(secondaryAuth);$('parentForm').reset();status('parentMsg','Parent login created and linked to '+student.name+'.');await refresh()}catch(err){status('parentMsg','Parent creation failed: '+err.message+(created?' Login may exist; contact central admin before retrying.':''))}finally{b.disabled=false}};
