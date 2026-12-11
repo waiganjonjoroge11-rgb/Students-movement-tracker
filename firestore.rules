@@ -91,7 +91,7 @@ service cloud.firestore {
     match /students/{studentId} {
       allow read: if isAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId);
       allow create: if isAdmin() || schoolOwnedCreate();
-      allow update, delete: if isAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
+      allow update: if isAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);\n      allow delete: if isAdmin() || sameSchool(resource.data);
     }
     match /movements/{movementId} {
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
