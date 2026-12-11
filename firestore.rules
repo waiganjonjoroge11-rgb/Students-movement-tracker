@@ -8,8 +8,9 @@ service cloud.firestore {
     function isPrimaryAdmin() { return signedIn() && request.auth.token.email == "waiganjoinfinix@gmail.com"; }
     function isAdmin() { return signedIn() && (isPrimaryAdmin() || userRole() == "admin"); }
     function isSchoolManager() { return signedIn() && userRole() == "school_management" && profile().active != false && profile().schoolId is string; }
+    function isSchoolAdmin() { return signedIn() && userRole() == "admin" && profile().active != false && profile().schoolId is string && !isPrimaryAdmin(); }
     function mySchoolId() { return profile().schoolId; }
-    function sameSchool(data) { return isSchoolManager() && data.schoolId == mySchoolId(); }
+    function sameSchool(data) { return (isSchoolManager() || isSchoolAdmin()) && data.schoolId == mySchoolId(); }
     function isDriver() { return signedIn() && userRole() == "driver" && profile().active != false && profile().schoolId is string; }
     function isParent() { return signedIn() && userRole() == "parent" && profile().active != false; }
     function linkedStudent(studentId) {
@@ -26,7 +27,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/Students/$(studentId)).data.assignedDriverUid == request.auth.uid;
     }
     function schoolOwnedCreate() {
-      return isSchoolManager() && request.resource.data.schoolId == mySchoolId();
+      return (isSchoolManager() || isSchoolAdmin()) && request.resource.data.schoolId == mySchoolId();
     }
     match /schools/{schoolId} {
       allow read: if isAdmin() || (isSchoolManager() && schoolId == mySchoolId());
@@ -55,13 +56,13 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId());
     }
     match /Students/{studentId} {
-      allow read: if isAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId
         && (resource.data.driverUid == request.auth.uid || resource.data.assignedDriverUid == request.auth.uid))
         || linkedStudent(studentId);
-      allow create: if isAdmin() || schoolOwnedCreate();
-      allow update: if isAdmin() || (sameSchool(resource.data)
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
         && request.resource.data.schoolId == resource.data.schoolId);
-      allow delete: if isAdmin() || sameSchool(resource.data);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
     match /attendance/{recordId} {
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
@@ -96,10 +97,10 @@ service cloud.firestore {
       allow delete: if isAdmin() || sameSchool(resource.data);
     }
     match /students/{studentId} {
-      allow read: if isAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId);
-      allow create: if isAdmin() || schoolOwnedCreate();
-      allow update: if isAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
-      allow delete: if isAdmin() || sameSchool(resource.data);
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId);
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
     match /movements/{movementId} {
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
