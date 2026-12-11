@@ -13,6 +13,26 @@ let watchId = null;
 let currentUser = null;
 let saving = false;
 let driverProfile = null;
+let gpsMap = null;
+let gpsRoute = null;
+let gpsPath = [];
+let trackingSessionId = null;
+let trackingStartedAt = null;
+let lastGpsPoint = null;
+
+function updateGpsMap(position) {
+  if (!window.L || !document.getElementById("driverGpsMap")) return;
+  if (!gpsMap) {
+    gpsMap = L.map("driverGpsMap").setView([position.latitude, position.longitude], 15);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(gpsMap);
+    gpsRoute = L.polyline([], { color: "#0878e8", weight: 6, opacity: 0.95 }).addTo(gpsMap);
+  }
+  gpsPath.push([position.latitude, position.longitude]);
+  gpsRoute.setLatLngs(gpsPath);
+  gpsMap.setView([position.latitude, position.longitude], Math.max(gpsMap.getZoom(), 15));
+  if (!lastGpsPoint) L.circleMarker([position.latitude, position.longitude], { radius: 7, color: "#0878e8", fillColor: "#0878e8", fillOpacity: 1 }).addTo(gpsMap).bindPopup("Journey start");
+  lastGpsPoint = position;
+}
 
 onAuthStateChanged(auth, async user => {
   currentUser = user; driverProfile = null;
@@ -35,11 +55,18 @@ start?.addEventListener("click", () => {
   if (!("geolocation" in navigator)) { status.textContent = "This browser does not support GPS location."; return; }
   if (!window.isSecureContext) { status.textContent = "GPS requires a secure HTTPS website."; return; }
   if (watchId !== null) return;
+  gpsPath = []; lastGpsPoint = null;
+  trackingSessionId = "gps-" + Date.now() + "-" + currentUser.uid.slice(0, 8);
+  trackingStartedAt = new Date().toISOString();
+  if (gpsRoute) gpsRoute.setLatLngs([]);
   status.textContent = "Waiting for GPS permission and location…";
   watchId = navigator.geolocation.watchPosition(async position => {
     if (!currentUser || saving) return;
     saving = true;
     const c = position.coords;
+    const recordedAt = new Date(position.timestamp || Date.now()).toISOString();
+    const speedKmh = c.speed == null || !Number.isFinite(c.speed) ? null : Math.round(c.speed * 3.6 * 10) / 10;
+    updateGpsMap({ latitude: c.latitude, longitude: c.longitude });
     try {
       await addDoc(collection(db, "movement_history"), {
         type: "vehicle-location",
@@ -53,9 +80,14 @@ start?.addEventListener("click", () => {
         latitude: c.latitude,
         longitude: c.longitude,
         accuracy: c.accuracy,
+        speed: c.speed == null ? null : c.speed,
+        speedKmh,
+        recordedAt,
+        trackingSessionId,
+        trackingStartedAt,
         createdAt: serverTimestamp()
       });
-      status.textContent = "GPS location saved. Accuracy: " + Math.round(c.accuracy) + " metres. Last update: " + new Date().toLocaleTimeString();
+      status.textContent = "GPS saved · " + (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") + " · " + new Date(recordedAt).toLocaleTimeString() + " · Accuracy " + Math.round(c.accuracy) + " m.";
       start.disabled = true;
       stop.disabled = false;
     } catch (error) {
