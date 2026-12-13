@@ -11,7 +11,6 @@ const stop = document.getElementById("gpsStop");
 const status = document.getElementById("gpsStatus");
 let watchId = null;
 let currentUser = null;
-let saving = false;
 let driverProfile = null;
 let gpsMap = null;
 let gpsRoute = null;
@@ -19,6 +18,8 @@ let gpsPath = [];
 let trackingSessionId = null;
 let trackingStartedAt = null;
 let lastGpsPoint = null;
+let saving = false;
+const activeStudents = new Map();
 
 function updateGpsMap(position) {
   if (!window.L || !document.getElementById("driverGpsMap")) return;
@@ -34,73 +35,132 @@ function updateGpsMap(position) {
   lastGpsPoint = position;
 }
 
-onAuthStateChanged(auth, async user => {
-  currentUser = user; driverProfile = null;
-  if (!user) { stopTracking(); return; }
-  try { const snap = await getDoc(doc(db, "users", user.uid)); driverProfile = snap.exists() ? snap.data() : null; if (!driverProfile?.schoolId || driverProfile.role !== "driver") { status.textContent = "This driver account is not assigned to a school."; stopTracking(); } }
-  catch (e) { status.textContent = "Could not verify driver school: " + e.message; stopTracking(); }
-});
-
-function stopTracking() {
-  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
-  watchId = null;
-  if (start) start.disabled = !currentUser;
-  if (stop) stop.disabled = true;
-  if (status) status.textContent = "GPS tracking is stopped.";
+function setStatus(message) {
+  if (status) status.textContent = message;
+  if (start) start.disabled = activeStudents.size === 0 || watchId !== null;
+  if (stop) stop.disabled = watchId === null;
 }
 
-start?.addEventListener("click", () => {
-  if (!currentUser || !driverProfile?.schoolId) { status.textContent = "Sign in with an assigned school driver account before starting GPS."; return; }
-  if (!document.getElementById("gpsStudent")?.value) { status.textContent = "Select the child being transported so their parent can see the live map."; return; }
-  if (!("geolocation" in navigator)) { status.textContent = "This browser does not support GPS location."; return; }
-  if (!window.isSecureContext) { status.textContent = "GPS requires a secure HTTPS website."; return; }
-  if (watchId !== null) return;
-  gpsPath = []; lastGpsPoint = null;
+function stopGpsWatch(message = "No picked-up students are currently being tracked. GPS is stopped.") {
+  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  if (message) setStatus(message);
+}
+
+function startGpsWatch() {
+  if (watchId !== null || activeStudents.size === 0) return;
+  if (!currentUser || !driverProfile?.schoolId) {
+    setStatus("Sign in with an assigned school driver account before GPS can start.");
+    return;
+  }
+  if (!("geolocation" in navigator)) {
+    setStatus("This browser does not support GPS location.");
+    return;
+  }
+  if (!window.isSecureContext) {
+    setStatus("GPS requires a secure HTTPS website.");
+    return;
+  }
+  gpsPath = [];
+  lastGpsPoint = null;
   trackingSessionId = "gps-" + Date.now() + "-" + currentUser.uid.slice(0, 8);
   trackingStartedAt = new Date().toISOString();
   if (gpsRoute) gpsRoute.setLatLngs([]);
-  status.textContent = "Waiting for GPS permission and location…";
+  setStatus("A student has been picked up. Starting GPS automatically; allow location access.");
   watchId = navigator.geolocation.watchPosition(async position => {
-    if (!currentUser || saving) return;
+    if (!currentUser || saving || activeStudents.size === 0) return;
     saving = true;
     const c = position.coords;
     const recordedAt = new Date(position.timestamp || Date.now()).toISOString();
     const speedKmh = c.speed == null || !Number.isFinite(c.speed) ? null : Math.round(c.speed * 3.6 * 10) / 10;
     updateGpsMap({ latitude: c.latitude, longitude: c.longitude });
+    const studentsAtThisPoint = [...activeStudents.entries()];
     try {
-      await addDoc(collection(db, "movement_history"), {
-        type: "vehicle-location",
-        studentId: document.getElementById("gpsStudent")?.value || "",
-        studentName: document.getElementById("gpsStudent")?.selectedOptions?.[0]?.textContent || "",
-        driverUid: currentUser.uid,
-        schoolId: driverProfile.schoolId,
-        driverEmail: currentUser.email || "",
-        vehicle: document.getElementById("vehicle")?.value.trim() || "",
-        route: document.getElementById("route")?.value.trim() || "",
-        latitude: c.latitude,
-        longitude: c.longitude,
-        accuracy: c.accuracy,
-        speed: c.speed == null ? null : c.speed,
-        speedKmh,
-        recordedAt,
-        trackingSessionId,
-        trackingStartedAt,
-        createdAt: serverTimestamp()
-      });
-      status.textContent = "GPS saved · " + (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") + " · " + new Date(recordedAt).toLocaleTimeString() + " · Accuracy " + Math.round(c.accuracy) + " m.";
-      start.disabled = true;
-      stop.disabled = false;
+      for (const [studentId, studentName] of studentsAtThisPoint) {
+        // A dropped child is removed immediately and receives no later GPS points.
+        if (!activeStudents.has(studentId)) continue;
+        await addDoc(collection(db, "movement_history"), {
+          type: "vehicle-location",
+          studentId,
+          studentName,
+          driverUid: currentUser.uid,
+          schoolId: driverProfile.schoolId,
+          driverName: driverProfile.name || currentUser.displayName || "Driver",
+          driverEmail: currentUser.email || "",
+          driverPhone: driverProfile.phone || "",
+          driverVehicle: driverProfile.vehicle || "",
+          vehicle: driverProfile.vehicle || "",
+          route: driverProfile.route || "",
+          latitude: c.latitude,
+          longitude: c.longitude,
+          accuracy: c.accuracy,
+          speed: c.speed == null ? null : c.speed,
+          speedKmh,
+          recordedAt,
+          trackingSessionId,
+          trackingStartedAt,
+          createdAt: serverTimestamp()
+        });
+      }
+      setStatus("Automatic GPS active for " + activeStudents.size + " picked-up student(s) · " +
+        (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") + " · " +
+        new Date(recordedAt).toLocaleTimeString() + " · Accuracy " + Math.round(c.accuracy) + " m.");
     } catch (error) {
-      status.textContent = "Could not save GPS location: " + error.message;
+      setStatus("Could not save GPS location: " + error.message);
     } finally {
       saving = false;
     }
   }, error => {
-    status.textContent = "GPS error: " + error.message;
-    stopTracking();
-  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
-  start.disabled = true;
-  stop.disabled = false;
-  status.textContent = "GPS tracking is active. Keep this page open.";
+    stopGpsWatch("GPS error: " + error.message + ". Check location permission and GPS settings.");
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  setStatus("GPS automatically started for " + activeStudents.size + " picked-up student(s). Keep this page open.");
+}
+
+function handleStudentMovement(event) {
+  const detail = event.detail || {};
+  const studentId = detail.studentId;
+  if (!studentId) return;
+  if (detail.action === "picked") {
+    activeStudents.set(studentId, detail.studentName || studentId);
+    if (activeStudents.size === 1) startGpsWatch();
+    else setStatus("Automatic GPS active for " + activeStudents.size + " picked-up student(s).");
+  } else if (detail.action === "dropped") {
+    activeStudents.delete(studentId);
+    if (activeStudents.size === 0) {
+      stopGpsWatch("All picked-up students have been dropped. GPS tracking stopped automatically.");
+    } else {
+      setStatus("Child dropped. GPS continues for " + activeStudents.size + " remaining picked-up student(s).");
+    }
+  }
+}
+
+window.addEventListener("student-movement:gps", handleStudentMovement);
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  driverProfile = null;
+  activeStudents.clear();
+  stopGpsWatch(user ? "Loading driver profile before automatic GPS tracking…" : "Sign in to enable automatic GPS tracking.");
+  if (!user) return;
+  try {
+    const snap = await getDoc(doc(db, "users", user.uid));
+    driverProfile = snap.exists() ? snap.data() : null;
+    if (!driverProfile?.schoolId || driverProfile.role !== "driver") {
+      setStatus("This driver account is not assigned to a school. GPS is unavailable.");
+      stopGpsWatch(null);
+    } else {
+      setStatus("GPS is ready. It will start automatically when you mark a child as picked up.");
+    }
+  } catch (e) {
+    setStatus("Could not verify driver school: " + e.message);
+    stopGpsWatch(null);
+  }
 });
-stop?.addEventListener("click", stopTracking);
+
+start?.addEventListener("click", () => {
+  if (activeStudents.size) startGpsWatch();
+  else setStatus("GPS starts automatically after you mark a child as picked up.");
+});
+stop?.addEventListener("click", () => {
+  stopGpsWatch("GPS manually paused. It will resume when the next child is picked up.");
+});
