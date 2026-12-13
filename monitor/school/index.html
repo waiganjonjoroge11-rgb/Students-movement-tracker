@@ -34,30 +34,32 @@
 window.__schoolPortalStarted=false;
 window.addEventListener('error',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal startup error: '+(e.message||'A required script failed to load')+'. Check your connection and reload.';});
 window.addEventListener('unhandledrejection',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal could not start: '+((e.reason&&e.reason.message)||e.reason||'Unknown error')+'. Reload and try again.';});
-window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='The school portal startup script did not run. This may be a browser compatibility or script-blocking issue. Try Chrome and reload.';const b=document.getElementById('signin');if(b)b.disabled=true;}},25000);
+window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='Firebase is taking longer than expected to load. Check your connection, then use Reload portal below.';const b=document.getElementById('signin');if(b)b.disabled=true;}},30000);
 </script>
 <script>
 async function startSchoolPortal(){
 try {
-async function loadFirebaseModule(primary,fallback){
- let timer;
- try {
-  return await Promise.race([
-   import(primary),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Primary Firebase CDN timed out')),8000)})
-  ]);
- } catch(primaryError) {
-  console.warn('Primary Firebase CDN unavailable; trying backup CDN:',primaryError);
-  return await Promise.race([
-   import(fallback),
-   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Backup Firebase CDN timed out: '+fallback)),12000))
-  ]);
- } finally {clearTimeout(timer)}
+async function loadFirebaseModule(primary,fallback,third){
+ const sources=[primary,fallback,third].filter(Boolean);
+ let lastError=null;
+ for(const source of sources){
+  let timer;
+  try {
+   return await Promise.race([
+    import(source),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Firebase SDK CDN timed out: '+source)),8500)})
+   ]);
+  } catch(error) {
+   lastError=error;
+   console.warn('Firebase SDK source unavailable; trying next source:',source,error);
+  } finally {clearTimeout(timer)}
+ }
+ throw new Error('Firebase could not be downloaded from the available CDN sources. Check the connection or try again. '+(lastError?.message||''));
 }
 const [appSdk,authSdk,firestoreSdk,configSdk]=await Promise.all([
- loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js','https://esm.sh/firebase@10.14.1/app'),
- loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js','https://esm.sh/firebase@10.14.1/auth'),
- loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js','https://esm.sh/firebase@10.14.1/firestore'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js','https://esm.sh/firebase@10.14.1/app','https://cdn.jsdelivr.net/npm/firebase@10.14.1/app/+esm'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js','https://esm.sh/firebase@10.14.1/auth','https://cdn.jsdelivr.net/npm/firebase@10.14.1/auth/+esm'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js','https://esm.sh/firebase@10.14.1/firestore','https://cdn.jsdelivr.net/npm/firebase@10.14.1/firestore/+esm'),
  import('../firebase-config.js')
 ]);
 const {initializeApp}=appSdk;
@@ -136,7 +138,15 @@ $('downloadGps').onclick=()=>downloadRows('school-driver-gps-history.csv',school
 } catch(startupError) {
  console.error('School portal startup failed:',startupError);
  const box=document.getElementById('loginMsg');
- if(box) box.textContent='School portal could not load Firebase ('+(startupError?.code||startupError?.name||'Error')+'): '+(startupError?.message||String(startupError))+'. Check internet access to Firebase and reload.';
+ const button=document.getElementById('signin');
+ if(button)button.disabled=true;
+ if(box){
+  box.textContent='School portal could not load Firebase ('+(startupError?.code||startupError?.name||'Error')+'): '+(startupError?.message||String(startupError));
+  const retry=document.createElement('button');
+  retry.type='button';retry.textContent='Reload portal';retry.style.marginTop='10px';
+  retry.onclick=()=>window.location.reload();
+  box.append(document.createElement('br'),retry);
+ }
 }
 }
 startSchoolPortal();
