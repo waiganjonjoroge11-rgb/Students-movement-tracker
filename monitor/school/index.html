@@ -34,21 +34,27 @@
 window.__schoolPortalStarted=false;
 window.addEventListener('error',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal startup error: '+(e.message||'A required script failed to load')+'. Check your connection and reload.';});
 window.addEventListener('unhandledrejection',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal could not start: '+((e.reason&&e.reason.message)||e.reason||'Unknown error')+'. Reload and try again.';});
-window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='The sign-in service is taking too long to load. Check your internet connection, then reload this page.';const b=document.getElementById('signin');if(b)b.disabled=true;}},12000);
+window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='The sign-in service is taking too long to load. Check your internet connection, then reload this page.';const b=document.getElementById('signin');if(b)b.disabled=true;}},25000);
 </script>
 <script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import {firebaseConfig} from '../firebase-config.js';
-import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js';
-import {onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+async function startSchoolPortal(){
+try {
+const [appSdk,authSdk,firestoreSdk,configSdk]=await Promise.all([
+ import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+ import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+ import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'),
+ import('../firebase-config.js')
+]);
+const {initializeApp}=appSdk;
+const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword,setPersistence,browserLocalPersistence}=authSdk;
+const {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch,onSnapshot}=firestoreSdk;
+const {firebaseConfig}=configSdk;
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 window.__schoolPortalStarted=true;clearTimeout(window.__schoolPortalWatchdog);const signinButton=document.getElementById('signin');if(signinButton)signinButton.disabled=false;const loginMessage=document.getElementById('loginMsg');if(loginMessage&&loginMessage.textContent.startsWith('The sign-in service is taking too long'))loginMessage.textContent='';
 function withTimeout(promise,label,ms=18000){return Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+' timed out. Check your connection and try again.')),ms))])}
 const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
-const functions=getFunctions(app),deleteSchoolUser=httpsCallable(functions,'permanentlyDeleteSchoolUser');
+let deleteSchoolUser=null;
 let profile=null,students=[],drivers=[],parents=[];
 function status(id,msg){$(id).textContent=msg}
 function row(body,values,action){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}if(action){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.background='#a52828';b.style.width='auto';b.onclick=action.onClick;td.append(b);tr.append(td)}body.append(tr)}
@@ -84,6 +90,7 @@ async function deleteSchoolAccount(person,role){
   const messageId=role==='driver'?'driverMsg':'parentMsg';
   status(messageId,'Deleting '+role+' account…');
   try{
+    if(!deleteSchoolUser){const sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');deleteSchoolUser=sdk.httpsCallable(sdk.getFunctions(app),'permanentlyDeleteSchoolUser');}
     await deleteSchoolUser({uid:person.id});
     status(messageId,'The '+role+' account and login have been permanently deleted.');
     await refresh();await loadSchoolMovement();
@@ -111,4 +118,11 @@ $('refreshMovement').onclick=loadSchoolMovement;$('movementDriver').onchange=ren
 $('downloadSchoolActivity').onclick=()=>downloadRows('school-driver-activity.csv',[...schoolActivity,...schoolAttendance,...schoolPickups].filter(movementAllowed).map(x=>({...x,createdAt:movementDate(x.createdAt)?.toISOString()||''})));
 $('downloadGps').onclick=()=>downloadRows('school-driver-gps-history.csv',schoolGps.filter(movementAllowed).map(x=>({...x,createdAt:movementDate(x.createdAt)?.toISOString()||''})));
 
+} catch(startupError) {
+ console.error('School portal startup failed:',startupError);
+ const box=document.getElementById('loginMsg');
+ if(box) box.textContent='School portal could not load Firebase ('+(startupError?.code||startupError?.name||'Error')+'): '+(startupError?.message||String(startupError))+'. Check internet access to Firebase and reload.';
+}
+}
+startSchoolPortal();
 </script></body></html>
