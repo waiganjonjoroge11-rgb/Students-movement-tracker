@@ -49,7 +49,8 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix /tmp/school-portal-build firebase@10.14.1 esbuild
-          /tmp/school-portal-build/node_modules/.bin/esbuild monitor/school/school-portal.js --bundle --format=esm --platform=browser --target=es2020 --node-path=/tmp/school-portal-build/node_modules --outfile=monitor/school/school-portal.bundle.js
+          NODE_PATH=/tmp/school-portal-build/node_modules /tmp/school-portal-build/node_modules/.bin/esbuild monitor/school/school-portal.js --bundle --format=esm --platform=browser --target=es2020 --outfile=monitor/school/school-portal.bundle.js
+
       - name: Deploy all four web portals
         run: firebase deploy --only hosting --project student-movement-tracker --non-interactive
 
