@@ -51,8 +51,14 @@ service cloud.firestore {
       allow read: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId())
         || (isParent() && resource.data.schoolId == profile().schoolId)
         || (isDriver() && driverUid == request.auth.uid);
-      allow create, update: if isAdmin() || (isSchoolManager() && request.resource.data.schoolId == mySchoolId())
+      allow create: if isAdmin() || (isSchoolManager() && request.resource.data.schoolId == mySchoolId())
         || (isDriver() && driverUid == request.auth.uid && request.resource.data.schoolId == profile().schoolId);
+      // A driver may change only the photo URL on their own existing public profile.
+      // This does not require schoolId to be present and cannot alter identity or school assignment.
+      allow update: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (signedIn() && driverUid == request.auth.uid && userRole() == 'driver'
+          && profile().active != false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'updatedAt']));
       allow delete: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId());
     }
     match /Students/{studentId} {
