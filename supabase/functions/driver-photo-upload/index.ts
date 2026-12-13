@@ -17,7 +17,7 @@ Deno.serve(async (req) => {
 
   try {
     const authHeader = req.headers.get("Authorization") || "";
-    const match = authHeader.match(/^Bearer\\s+(.+)$/i);
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
     if (!match) return json({ error: "A signed-in Firebase driver session is required." }, 401);
     const firebaseToken = match[1];
     const { payload } = await jwtVerify(firebaseToken, JWKS, {
@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
     const ext = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
     const safeName = (req.headers.get("x-file-name") || "profile")
       .replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
-    const path = `${uid}/${Date.now()}-${crypto.randomUUID()}-${safeName.replace(/\\.[^.]+$/, "")}.${ext}`;
+    const path = `${uid}/${Date.now()}-${crypto.randomUUID()}-${safeName.replace(/\.[^.]+$/, "")}.${ext}`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
