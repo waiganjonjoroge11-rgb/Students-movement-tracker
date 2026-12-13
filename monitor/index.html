@@ -150,7 +150,7 @@ async function refreshLiveLocations(){
 }
 function downloadDriverPath(point){
  const sessionKey=point.trackingSessionId||((point.driverUid||point.driverEmail||'driver')+'-'+(point.studentId||'journey'));
- const points=liveLocations.filter(x=>(x.trackingSessionId||((x.driverUid||x.driverEmail||'driver')+'-'+(x.studentId||'journey'))===sessionKey);
+ const points=liveLocations.filter(x=>(x.trackingSessionId||((x.driverUid||x.driverEmail||'driver')+'-'+(x.studentId||'journey')))===sessionKey);
  const ordered=points.slice().sort((a,b)=>(adminPointTime(a)?.getTime()||0)-(adminPointTime(b)?.getTime()||0));
  if(!ordered.length){$('liveMapStatus').textContent='No GPS coordinates are available for this driver's movement.';return}
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
