@@ -153,7 +153,7 @@ function downloadDriverPath(point){
  const sessionKey=point.trackingSessionId||((point.driverUid||point.driverEmail||'driver')+'-'+(point.studentId||'journey'));
  const points=liveLocations.filter(x=>(x.trackingSessionId||((x.driverUid||x.driverEmail||'driver')+'-'+(x.studentId||'journey')))===sessionKey);
  const ordered=points.slice().sort((a,b)=>(adminPointTime(a)?.getTime()||0)-(adminPointTime(b)?.getTime()||0));
- if(!ordered.length){$('liveMapStatus').textContent='No GPS coordinates are available for this driver's movement.';return}
+ if(!ordered.length){$('liveMapStatus').textContent="No GPS coordinates are available for this driver's movement.";return}
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
  const coords=ordered.map(p=>Number(p.longitude)+','+Number(p.latitude)+',0').join(' ');
  const placemarks=ordered.map((p,i)=>{const d=adminPointTime(p);return '<Placemark><name>'+esc((p.driverName||p.driverEmail||'Driver')+' point '+(i+1))+'</name><description>'+esc('Student: '+(p.studentName||'')+' | Vehicle: '+(p.vehicle||'')+' | Speed: '+adminSpeed(p)+' | Time: '+(d?d.toLocaleString():'Unavailable'))+'</description><Point><coordinates>'+Number(p.longitude)+','+Number(p.latitude)+',0</coordinates></Point></Placemark>'}).join('');
