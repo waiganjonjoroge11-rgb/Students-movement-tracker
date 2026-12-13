@@ -60,9 +60,6 @@ jobs:
       - name: Deploy all four web portals
         run: firebase deploy --only hosting --project student-movement-tracker --non-interactive
 
-      - name: Deploy Firebase Cloud Functions
-        run: firebase deploy --only functions --project student-movement-tracker --non-interactive
-
   deploy-firestore-rules:
     name: Deploy Firestore security rules
     runs-on: ubuntu-latest
