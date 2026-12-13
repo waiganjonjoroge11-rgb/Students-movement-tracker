@@ -190,9 +190,10 @@ exports.notifyParentsOfStudentMovement = onDocumentCreated("pickup_records/{reco
   const studentName = String(record.studentName || "Your child");
   const driverName = String(record.driverName || record.name || "the assigned driver");
   const title = kind === "pickup" ? "Child picked up" : "Safe drop-off confirmed";
+  const eventTime = record.createdAt?.toDate ? record.createdAt.toDate().toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" }) : "";
   const body = kind === "pickup"
-    ? studentName + " has been picked up by " + driverName + "."
-    : studentName + " has been safely dropped off by " + driverName + ".";
+    ? studentName + " has been picked up by " + driverName + (eventTime ? " at " + eventTime : "") + "."
+    : studentName + " has been safely dropped off by " + driverName + (eventTime ? " at " + eventTime : "") + ".";
   for (let i = 0; i < tokenDocs.length; i += 500) {
     const batch = tokenDocs.slice(i, i + 500);
     const response = await getMessaging().sendEachForMulticast({
