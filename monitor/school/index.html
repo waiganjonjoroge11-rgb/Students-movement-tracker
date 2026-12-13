@@ -34,9 +34,9 @@
 window.__schoolPortalStarted=false;
 window.addEventListener('error',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal startup error: '+(e.message||'A required script failed to load')+'. Check your connection and reload.';});
 window.addEventListener('unhandledrejection',function(e){const box=document.getElementById('loginMsg');if(box&&!window.__schoolPortalStarted)box.textContent='School portal could not start: '+((e.reason&&e.reason.message)||e.reason||'Unknown error')+'. Reload and try again.';});
-window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='The sign-in service is taking too long to load. Check your internet connection, then reload this page.';const b=document.getElementById('signin');if(b)b.disabled=true;}},25000);
+window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalStarted){const box=document.getElementById('loginMsg');if(box)box.textContent='The school portal startup script did not run. This may be a browser compatibility or script-blocking issue. Try Chrome and reload.';const b=document.getElementById('signin');if(b)b.disabled=true;}},25000);
 </script>
-<script type="module">
+<script>
 async function startSchoolPortal(){
 try {
 async function loadFirebaseModule(primary,fallback){
