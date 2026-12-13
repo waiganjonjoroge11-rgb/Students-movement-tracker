@@ -48,7 +48,10 @@ async function loadFirebaseModule(primary,fallback){
   ]);
  } catch(primaryError) {
   console.warn('Primary Firebase CDN unavailable; trying backup CDN:',primaryError);
-  return await import(fallback);
+  return await Promise.race([
+   import(fallback),
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Backup Firebase CDN timed out: '+fallback)),12000))
+  ]);
  } finally {clearTimeout(timer)}
 }
 const [appSdk,authSdk,firestoreSdk,configSdk]=await Promise.all([
