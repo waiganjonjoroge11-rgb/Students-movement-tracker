@@ -154,3 +154,57 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
   }
   return { success: true, role, deletedMovementRecords: recordRefs.size };
 });
+
+
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { getMessaging } = require("firebase-admin/messaging");
+
+// Send a push alert only for actual picked-up and dropped-off records.
+exports.notifyParentsOfStudentMovement = onDocumentCreated("pickup_records/{recordId}", async (event) => {
+  const record = event.data?.data();
+  if (!record) return;
+  const status = String(record.status || "").toLowerCase();
+  const kind = status === "picked" || status === "picked_up" || status === "picked-up"
+    ? "pickup"
+    : status === "dropped" || status === "dropped_off" || status === "dropped-off"
+      ? "dropoff" : null;
+  if (!kind || !record.studentId || !record.schoolId) return;
+
+  const parents = await db.collection("users")
+    .where("role", "==", "parent")
+    .where("studentIds", "array-contains", String(record.studentId))
+    .get();
+  const eligible = parents.docs.filter(parent => parent.get("schoolId") === record.schoolId && parent.get("active") !== false);
+  if (!eligible.length) return;
+
+  const tokenDocs = [];
+  for (const parent of eligible) {
+    const tokens = await parent.ref.collection("fcmTokens").get();
+    for (const tokenDoc of tokens.docs) {
+      const token = String(tokenDoc.get("token") || tokenDoc.id || "");
+      if (token) tokenDocs.push({ token, ref: tokenDoc.ref });
+    }
+  }
+  if (!tokenDocs.length) return;
+
+  const studentName = String(record.studentName || "Your child");
+  const driverName = String(record.driverName || record.name || "the assigned driver");
+  const title = kind === "pickup" ? "Child picked up" : "Safe drop-off confirmed";
+  const body = kind === "pickup"
+    ? studentName + " has been picked up by " + driverName + "."
+    : studentName + " has been safely dropped off by " + driverName + ".";
+  for (let i = 0; i < tokenDocs.length; i += 500) {
+    const batch = tokenDocs.slice(i, i + 500);
+    const response = await getMessaging().sendEachForMulticast({
+      tokens: batch.map(item => item.token),
+      notification: { title, body },
+      data: { type: kind, studentId: String(record.studentId), recordId: String(event.params.recordId) },
+      webpush: { notification: { title, body, icon: "/favicon.ico", tag: "student-" + record.studentId + "-" + event.params.recordId }, fcmOptions: { link: "/" } }
+    });
+    const stale = [];
+    response.responses.forEach((result, index) => {
+      if (!result.success && ["messaging/invalid-registration-token", "messaging/registration-token-not-registered"].includes(result.error?.code)) stale.push(batch[index].ref);
+    });
+    for (const ref of stale) await ref.delete();
+  }
+});
