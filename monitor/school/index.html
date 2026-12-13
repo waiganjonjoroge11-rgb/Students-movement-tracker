@@ -39,10 +39,22 @@ window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalSta
 <script type="module">
 async function startSchoolPortal(){
 try {
+async function loadFirebaseModule(primary,fallback){
+ let timer;
+ try {
+  return await Promise.race([
+   import(primary),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Primary Firebase CDN timed out')),8000)})
+  ]);
+ } catch(primaryError) {
+  console.warn('Primary Firebase CDN unavailable; trying backup CDN:',primaryError);
+  return await import(fallback);
+ } finally {clearTimeout(timer)}
+}
 const [appSdk,authSdk,firestoreSdk,configSdk]=await Promise.all([
- import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
- import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
- import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js','https://esm.sh/firebase@10.14.1/app'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js','https://esm.sh/firebase@10.14.1/auth'),
+ loadFirebaseModule('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js','https://esm.sh/firebase@10.14.1/firestore'),
  import('../firebase-config.js')
 ]);
 const {initializeApp}=appSdk;
