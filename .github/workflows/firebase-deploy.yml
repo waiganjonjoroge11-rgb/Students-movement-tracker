@@ -24,7 +24,7 @@ jobs:
       - name: Validate administrator portal JavaScript syntax
         run: |
           set -euo pipefail
-          node -e 'const fs=require("fs"); const html=fs.readFileSync("monitor/index.html","utf8"); const tag="<script type=\\"module\\">"; const start=html.indexOf(tag); const end=html.indexOf("</script>",start); if(start<0||end<0) throw new Error("Administrator module script was not found"); fs.writeFileSync("/tmp/admin-module.mjs",html.slice(start+tag.length,end));'
+          node -e 'const fs=require("fs"); const html=fs.readFileSync("monitor/index.html","utf8"); const tag="<script type="+String.fromCharCode(34)+"module"+String.fromCharCode(34)+">"; const start=html.indexOf(tag); const end=html.indexOf("</script>",start); if(start<0||end<0) throw new Error("Administrator module script was not found"); fs.writeFileSync("/tmp/admin-module.mjs",html.slice(start+tag.length,end));'
           node --check /tmp/admin-module.mjs
 
       - name: Install Firebase CLI
