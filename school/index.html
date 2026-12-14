@@ -8,6 +8,13 @@
 <section id="login" class="panel"><h2>School management sign in</h2><p class="muted">Sign in with the school account registered by the central administrator.</p><div class="grid"><input id="email" type="email" placeholder="School email"><input id="password" type="password" placeholder="Password"></div><p><button id="signin">Sign in</button></p><div id="loginMsg" class="status"></div></section>
 <section id="app" hidden>
 <div class="panel"><h2 id="schoolTitle">Your school</h2><p class="muted">All records created here belong to this school. Other schools cannot access them.</p><span class="tag" id="schoolId"></span></div>
+<div class="panel" id="emergencyPanel" style="border:2px solid #b42318;background:#fff8f7">
+<h2 style="color:#a11b1b">🚨 Driver emergency alerts <span class="tag" id="emergencyCount">0 open</span></h2>
+<p class="muted">Live alerts from drivers assigned to this school. Keep this page open to receive emergency updates.</p>
+<button id="enableEmergencyAlarm" type="button" style="background:#b42318;margin-bottom:12px">🔔 Enable loud emergency alarm</button>
+<div id="emergencyAlarmStatus" class="status" aria-live="polite">Tap the button to enable sound on this device.</div>
+<div id="schoolEmergencyAlerts"><p class="muted">Loading emergency alerts…</p></div>
+</div>
 <div class="panel"><h2>Register student</h2><form id="studentForm" class="grid"><input id="studentName" placeholder="Student full name" required><input id="studentClass" placeholder="Class / grade"><input id="studentRoute" placeholder="Route"><input id="parentContact" placeholder="Parent contact"><select id="assignedDriver"><option value="">Assign driver (optional)</option></select><button>Add student</button></form><div id="studentMsg" class="status"></div></div>
 <div class="panel"><h2>Register driver</h2><form id="driverForm" class="grid"><input id="driverName" placeholder="Driver full name" required><input id="driverEmail" type="email" placeholder="Driver email" required><input id="driverPhone" placeholder="Phone number"><input id="driverVehicle" placeholder="Vehicle registration"><input id="driverPassword" type="password" minlength="6" placeholder="Temporary password (6+ characters)" required><button>Create driver account</button></form><div id="driverMsg" class="status"></div></div>
 <div class="panel"><h2>Register parent / guardian</h2><form id="parentForm" class="grid"><input id="parentName" placeholder="Parent full name" required><input id="parentEmail" type="email" placeholder="Parent email" required><input id="parentPhone" placeholder="Phone number"><input id="parentPassword" type="password" minlength="6" placeholder="Temporary password (6+ characters)" required><select id="parentStudent" required><option value="">Choose child</option></select><button>Create parent account and link child</button></form><div id="parentMsg" class="status"></div></div>
@@ -18,16 +25,81 @@
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import {firebaseConfig} from '../monitor/firebase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
 let profile=null,students=[],drivers=[],parents=[];
+let emergencyUnsubscribe=null,emergencyAudio=null,emergencyAlarmEnabled=false;const seenEmergencyAlerts=new Set();
 function status(id,msg){$(id).textContent=msg}
 function row(body,values){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}body.append(tr)}
 $('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);status('loginMsg','Signed in.')}catch(e){status('loginMsg',e.message)}};
-$('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{if(!user){$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}try{const snap=await getDoc(doc(db,'users',user.uid));if(!snap.exists()||snap.data().role!=='school_management'||snap.data().active===false||!snap.data().schoolId)throw new Error('This account is not an active school-management account.');profile={uid:user.uid,...snap.data()};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;await refresh()}catch(e){status('loginMsg',e.message);await signOut(auth)}});
+$('logout').onclick=()=>{if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null}return signOut(auth)};
+onAuthStateChanged(auth,async user=>{if(!user){$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}try{const snap=await getDoc(doc(db,'users',user.uid));if(!snap.exists()||snap.data().role!=='school_management'||snap.data().active===false||!snap.data().schoolId)throw new Error('This account is not an active school-management account.');profile={uid:user.uid,...snap.data()};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;await refresh();watchEmergencyAlerts()}catch(e){status('loginMsg',e.message);await signOut(auth)}});
+
+function playEmergencyAlarm(){
+ if(!emergencyAlarmEnabled||!emergencyAudio)return;
+ try{
+  const now=emergencyAudio.currentTime;
+  for(let i=0;i<4;i++){
+   const osc=emergencyAudio.createOscillator(),gain=emergencyAudio.createGain();
+   osc.type='square';osc.frequency.value=880;
+   gain.gain.setValueAtTime(0.0001,now+i*0.42);
+   gain.gain.exponentialRampToValueAtTime(0.22,now+i*0.42+0.025);
+   gain.gain.exponentialRampToValueAtTime(0.0001,now+i*0.42+0.28);
+   osc.connect(gain);gain.connect(emergencyAudio.destination);
+   osc.start(now+i*0.42);osc.stop(now+i*0.42+0.3);
+  }
+ }catch(e){console.warn('Emergency alarm audio unavailable:',e)}
+}
+$('enableEmergencyAlarm').onclick=async()=>{
+ try{
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)throw new Error('This browser does not support audio alarms.');
+  emergencyAudio=emergencyAudio||new AudioContextClass();
+  await emergencyAudio.resume();emergencyAlarmEnabled=true;
+  status('emergencyAlarmStatus','Emergency sound alarm enabled on this device.');
+  playEmergencyAlarm();
+ }catch(e){status('emergencyAlarmStatus','Could not enable sound: '+e.message)}
+};
+function watchEmergencyAlerts(){
+ if(emergencyUnsubscribe)emergencyUnsubscribe();
+ const q=query(collection(db,'emergency_alerts'),where('schoolId','==',profile.schoolId));
+ emergencyUnsubscribe=onSnapshot(q,snap=>{
+  const alerts=snap.docs.map(d=>({id:d.id,...d.data()}))
+   .sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  const open=alerts.filter(a=>a.status!=='acknowledged'&&!a.acknowledged);
+  $('emergencyCount').textContent=open.length+' open';
+  const box=$('schoolEmergencyAlerts');box.replaceChildren();
+  if(!alerts.length){const p=document.createElement('p');p.className='muted';p.textContent='No emergency alerts received.';box.append(p);return}
+  alerts.slice(0,30).forEach(a=>{
+   const card=document.createElement('article');
+   card.style.cssText='border:1px solid #e3b5b5;border-radius:10px;padding:12px;margin:10px 0;background:'+(a.status==='acknowledged'?'#f5f7f9':'#fff');
+   const heading=document.createElement('h3');heading.style.margin='0 0 8px';heading.textContent=(a.status==='acknowledged'?'✓ Acknowledged · ':'🚨 OPEN · ')+(a.type||'Emergency');
+   const info=document.createElement('p');info.textContent='Driver: '+(a.driverName||'Unknown')+' · Phone: '+(a.driverPhone||'Not supplied')+' · Vehicle: '+(a.driverVehicle||a.vehicle||'Not supplied');
+   const detail=document.createElement('p');detail.textContent='Details: '+(a.details||'No additional details supplied.');
+   const when=document.createElement('p');when.className='muted';when.textContent='Received: '+(a.createdAt?.toDate?.()?.toLocaleString?.()||'Just now')+(a.locationCapturedAt?' · GPS captured: '+new Date(a.locationCapturedAt).toLocaleString():'');
+   card.append(heading,info,detail,when);
+   if(Number.isFinite(a.latitude)&&Number.isFinite(a.longitude)){
+    const link=document.createElement('a');link.href=a.locationUrl||('https://www.google.com/maps?q='+a.latitude+','+a.longitude);link.target='_blank';link.rel='noopener';link.textContent='📍 Open driver emergency location in Google Maps';link.style.cssText='display:inline-block;margin:4px 0 10px;color:#145b91;font-weight:700';card.append(link);
+    const accuracy=document.createElement('p');accuracy.className='muted';accuracy.textContent='GPS accuracy: '+(Number.isFinite(a.accuracy)?Math.round(a.accuracy)+' metres':'Not supplied');card.append(accuracy);
+   }else{const noGps=document.createElement('p');noGps.className='muted';noGps.textContent='GPS location was not available when this alert was sent.';card.append(noGps)}
+   if(a.status!=='acknowledged'&&!a.acknowledged){
+    const ack=document.createElement('button');ack.type='button';ack.textContent='Acknowledge emergency';ack.style.background='#18794e';
+    ack.onclick=async()=>{ack.disabled=true;try{await updateDoc(doc(db,'emergency_alerts',a.id),{status:'acknowledged',acknowledged:true,acknowledgedAt:serverTimestamp(),acknowledgedBy:auth.currentUser.uid,acknowledgedByName:profile.schoolName||'School Management'})}catch(e){ack.disabled=false;status('emergencyAlarmStatus','Could not acknowledge alert: '+e.message)}};
+    card.append(ack);
+   }
+   box.append(card);
+   if(a.status!=='acknowledged'&&!a.acknowledged&&!seenEmergencyAlerts.has(a.id)){
+    seenEmergencyAlerts.add(a.id);playEmergencyAlarm();
+    if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&document.visibilityState==='hidden'){
+     try{new Notification('🚨 Driver emergency alert',{body:(a.driverName||'A driver')+' · '+(a.type||'Emergency')})}catch(e){}
+    }
+   }
+  });
+ },err=>status('emergencyAlarmStatus','Could not load emergency alerts: '+err.message));
+}
+
 async function refresh(){const sid=profile.schoolId;const [ss,ds,ps]=await Promise.all([getDocs(query(collection(db,'Students'),where('schoolId','==',sid))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','driver'))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','parent')))]);students=ss.docs.map(d=>({id:d.id,...d.data()}));drivers=ds.docs.map(d=>({id:d.id,...d.data()}));parents=ps.docs.map(d=>({id:d.id,...d.data()}));const driverSelect=$('assignedDriver'),previous=driverSelect.value;driverSelect.innerHTML='<option value="">Assign driver (optional)</option>';drivers.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name||d.email;driverSelect.append(o)});if(previous)driverSelect.value=previous;const sb=$('students');sb.innerHTML='';for(const s of students){const d=drivers.find(x=>x.id===(s.driverUid||s.assignedDriverUid));row(sb,[s.name||s.fullName,s.className,s.route,s.parentContact,d?.name])}const dbod=$('drivers');dbod.innerHTML='';drivers.forEach(d=>{const tr=document.createElement('tr'),photo=document.createElement('td'),img=document.createElement('img');img.alt=(d.name||'Driver')+' profile photo';img.loading='lazy';img.style.cssText='width:64px;height:64px;border-radius:50%;object-fit:cover;background:#eaf2f8';if(d.photoURL){img.src=d.photoURL}else{img.alt='No photo uploaded';img.style.border='1px dashed #bdcbd8'}photo.append(img);tr.append(photo);for(const v of [d.name,d.email]){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const phone=document.createElement('td'),number=String(d.phone||d.phoneNumber||'').trim();if(number){const a=document.createElement('a');a.href='tel:'+number.replace(/[^+0-9]/g,'');a.textContent=number;a.style.color='#145b91';phone.append(a)}else phone.textContent='Not supplied';tr.append(phone);for(const v of [d.staffNumber||d.staffNo,d.vehicle||d.driverVehicle,d.licenceNumber||d.licenseNumber||d.licence]){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const state=document.createElement('td');state.textContent=d.active===false?'Disabled':'Active';tr.append(state);dbod.append(tr)});if(!dbod.children.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.textContent='No drivers registered for this school yet.';tr.append(td);dbod.append(tr)};const pb=$('parents');pb.innerHTML='';parents.forEach(p=>{const child=students.find(s=>(p.studentIds||[]).includes(s.id));row(pb,[p.name,p.email,p.phone,child?.name])});const sel=$('parentStudent');sel.innerHTML='<option value="">Choose child</option>';students.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.id;sel.append(o)})}
 $('studentForm').onsubmit=async e=>{e.preventDefault();const name=$('studentName').value.trim();try{await addDoc(collection(db,'Students'),{name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),schoolId:profile.schoolId,assignedDriverUid:$('assignedDriver').value||'',driverUid:$('assignedDriver').value||'',active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});$('studentForm').reset();status('studentMsg','Student added to '+profile.schoolName+'.');await refresh()}catch(err){status('studentMsg','Could not add student: '+err.message)}};
 $('driverForm').onsubmit=async e=>{e.preventDefault();const b=$('driverForm').querySelector('button');b.disabled=true;let created=null;try{const email=$('driverEmail').value.trim().toLowerCase(),name=$('driverName').value.trim();const cred=await createUserWithEmailAndPassword(secondaryAuth,email,$('driverPassword').value);created=cred.user;const data={uid:created.uid,name,email,phone:$('driverPhone').value.trim(),vehicle:$('driverVehicle').value.trim(),role:'driver',schoolId:profile.schoolId,active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};await setDoc(doc(db,'users',created.uid),data);await setDoc(doc(db,'driver_public_profiles',created.uid),{uid:created.uid,name,email,phone:data.phone,vehicle:data.vehicle,schoolId:profile.schoolId});await signOut(secondaryAuth);$('driverForm').reset();status('driverMsg','Driver account created and assigned to this school.');await refresh()}catch(err){status('driverMsg','Driver creation failed: '+err.message);if(created)status('driverMsg','Login may have been created; contact central admin before retrying. '+err.message)}finally{b.disabled=false}};
