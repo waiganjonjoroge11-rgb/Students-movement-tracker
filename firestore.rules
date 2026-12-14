@@ -114,6 +114,26 @@ service cloud.firestore {
       allow update: if isPrimaryAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
       allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
+    match /school_driver_notifications/{notificationId} {
+      allow create: if isSchoolManager()
+        && request.resource.data.schoolId == mySchoolId()
+        && request.resource.data.driverUid is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == mySchoolId()
+        && request.resource.data.sentBy == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.message is string;
+      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+      allow update: if isDriver()
+        && resource.data.schoolId == profile().schoolId
+        && resource.data.driverUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt'])
+        && request.resource.data.read == true;
+      allow delete: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+    }
     match /emergency_alerts/{alertId} {
       allow create: if isDriver()
         && request.resource.data.driverUid == request.auth.uid

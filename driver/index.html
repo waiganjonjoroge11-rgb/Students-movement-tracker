@@ -7,6 +7,7 @@
 <section class="panel"><h2>My driver profile</h2><div id="driverProfile" class="grid"><p class="muted">Loading your profile…</p></div><p class="muted">You may only upload or change your photograph. All other details are managed by the administrator.</p><form id="driverPhotoForm" class="grid"><label>Profile photograph (JPG, PNG or WEBP, max 5 MB)<input id="driverPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></label><button type="submit">Upload / change photo</button></form><div id="photoMsg" class="status" aria-live="polite"></div></section>
 
 
+<section class="panel" id="driverNotificationsPanel"><h2>🔔 School messages <span id="driverNotificationCount" class="pill">0 new</span></h2><p class="muted">Messages and instructions sent by your school management appear here.</p><button id="enableDriverNotifications" type="button">Enable phone notifications</button><div id="driverNotificationStatus" class="status" role="status" aria-live="polite"></div><div id="driverNotificationList"><p class="muted">No school messages yet.</p></div></section>
 <section class="panel emergency-panel" aria-labelledby="emergencyTitle"><h2 id="emergencyTitle">🚨 Emergency assistance</h2><p class="muted">Use this button only for an urgent incident involving the driver, vehicle or students. School management will receive an alert with your details and GPS location when available.</p><div class="emergency-fields"><label>Emergency type<select id="emergencyType"><option value="Accident">Accident</option><option value="Medical emergency">Medical emergency</option><option value="Vehicle breakdown">Vehicle breakdown</option><option value="Student safety concern">Student safety concern</option><option value="Security threat">Security threat</option><option value="Other emergency">Other emergency</option></select></label><label>Additional details (optional)<textarea id="emergencyDetails" maxlength="500" placeholder="Briefly describe what happened or what help is needed."></textarea></label></div><p><button id="sendEmergency" type="button" class="emergency-btn">🚨 SEND EMERGENCY ALERT TO SCHOOL</button></p><div id="emergencyMsg" class="status" role="status" aria-live="polite"></div></section>
 
 <section class="panel"><h2>Student pickup register</h2><p class="muted">Choose ✓ when picked up, ✗ if absent, or ↓ when safely dropped at the destination. Each change is saved with the time and driver account.</p><div class="grid"><input id="search" placeholder="Search student name or ID"><input id="trip" placeholder="Trip / destination (optional)"></div><div class="trip-tools"><strong id="tripCount">0 / 53 students selected</strong><button id="selectVisible" type="button">Select visible (up to 53)</button><button id="clearSelection" type="button">Clear selection</button><button id="startTrip" type="button" class="yes">Start trip & record selected students</button></div><p class="muted small">Select the students travelling together. A trip can contain up to 53 students. Starting the trip records each selected student as picked up under one trip reference.</p><div id="students"><p class="muted">Loading students…</p></div><div id="studentMsg" class="status"></div></section>
@@ -14,15 +15,38 @@
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {firebaseConfig} from './firebase-config.js';
 import {supabaseConfig} from './supabase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-const $=id=>document.getElementById(id);let roster=[],driverProfile=null;const selectedStudents=new Set();
+const $=id=>document.getElementById(id);let roster=[],driverProfile=null,driverNotificationsUnsubscribe=null;const selectedStudents=new Set();
 function msg(id,t){$(id).textContent=t}
 $('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);msg('loginMsg','Signed in.')}catch(e){msg('loginMsg',e.message)}};
 $('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{if(user){try{const profile=await getDoc(doc(db,'users',user.uid));const role=profile.exists()?profile.data().role:null;if(!['driver','admin'].includes(role)){msg('loginMsg','This account is not assigned a driver role. Ask the administrator to assign role: driver.');await signOut(auth);return}driverProfile={uid:user.uid,...profile.data()};renderDriverProfile();}catch(e){msg('loginMsg','Could not verify your account role: '+e.message);await signOut(auth);return}}$('login').classList.toggle('hidden',!!user);$('app').classList.toggle('hidden',!user);$('logout').classList.toggle('hidden',!user);if(user){await loadStudents();await loadRecent()}});
+onAuthStateChanged(auth,async user=>{if(user){try{const profile=await getDoc(doc(db,'users',user.uid));const role=profile.exists()?profile.data().role:null;if(!['driver','admin'].includes(role)){msg('loginMsg','This account is not assigned a driver role. Ask the administrator to assign role: driver.');await signOut(auth);return}driverProfile={uid:user.uid,...profile.data()};renderDriverProfile();}catch(e){msg('loginMsg','Could not verify your account role: '+e.message);await signOut(auth);return}}$('login').classList.toggle('hidden',!!user);$('app').classList.toggle('hidden',!user);$('logout').classList.toggle('hidden',!user);if(user){startDriverNotifications();await loadStudents();await loadRecent()}else if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}});
+const seenDriverNotifications=new Set();
+$('enableDriverNotifications').onclick=async()=>{if(!('Notification' in window)){msg('driverNotificationStatus','This browser does not support phone notifications. Keep the driver dashboard open to see school messages.');return}const permission=await Notification.requestPermission();msg('driverNotificationStatus',permission==='granted'?'Phone notifications enabled.':'Notifications were not allowed. You can still read messages here.')};
+function startDriverNotifications(){
+ if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}
+ if(!driverProfile?.schoolId||!auth.currentUser)return;
+ const q=query(collection(db,'school_driver_notifications'),where('driverUid','==',auth.currentUser.uid),where('schoolId','==',driverProfile.schoolId));
+ driverNotificationsUnsubscribe=onSnapshot(q,snap=>{
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  const unread=rows.filter(n=>!n.read);$('driverNotificationCount').textContent=unread.length+' new';
+  const box=$('driverNotificationList');box.replaceChildren();
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No school messages yet.';box.append(p);return}
+  rows.slice(0,40).forEach(n=>{
+   const card=document.createElement('article');card.style.cssText='border:1px solid #dce4ec;border-left:5px solid '+(n.read?'#9aa8b5':'#145b91')+';border-radius:10px;padding:12px;margin:9px 0;background:'+(n.read?'#fff':'#f2f7fc');
+   const heading=document.createElement('strong');heading.textContent=n.title||'School message';
+   const body=document.createElement('p');body.textContent=n.message||'';
+   const meta=document.createElement('p');meta.className='muted small';meta.textContent='From: '+(n.sentByName||'School Management')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just received')+' · '+(n.read?'Read':'New');
+   card.append(heading,body,meta);box.append(card);
+   if(!n.read)updateDoc(doc(db,'school_driver_notifications',n.id),{read:true,readAt:serverTimestamp()}).catch(e=>console.warn('Could not mark school message read:',e));
+   if(!seenDriverNotifications.has(n.id)){seenDriverNotifications.add(n.id);if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&document.visibilityState==='hidden'){try{new Notification(n.title||'School Management',{body:n.message||'You have a new school message.'})}catch(e){}}}
+  })
+ },err=>msg('driverNotificationStatus','Could not load school messages: '+err.message))
+}
+
 function driverSnapshot(){return {driverName:driverProfile?.name||auth.currentUser?.displayName||'Driver',driverEmail:auth.currentUser?.email||'',driverPhone:driverProfile?.phone||'',driverVehicle:driverProfile?.vehicle||(driverProfile?.vehicle||''),driverStaffNumber:driverProfile?.staffNumber||'',driverPhotoURL:driverProfile?.photoURL||'',schoolId:driverProfile?.schoolId||''}}
 
 async function getEmergencyLocation(){if(!navigator.geolocation)return null;return new Promise(resolve=>{navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,locationUrl:'https://www.google.com/maps?q='+p.coords.latitude+','+p.coords.longitude}),()=>resolve(null),{enableHighAccuracy:true,timeout:8000,maximumAge:30000})})}
