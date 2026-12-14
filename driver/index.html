@@ -42,7 +42,7 @@ function startDriverNotifications(){
    const meta=document.createElement('p');meta.className='muted small';meta.textContent='From: '+(n.sentByName||'School Management')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just received')+' · '+(n.read?'Read':'New');
    card.append(heading,body,meta);box.append(card);
    if(!n.read)updateDoc(doc(db,'school_driver_notifications',n.id),{read:true,readAt:serverTimestamp()}).catch(e=>console.warn('Could not mark school message read:',e));
-   if(!seenDriverNotifications.has(n.id)){seenDriverNotifications.add(n.id);if(Notification.permission==='granted'&&document.visibilityState==='hidden'){try{new Notification(n.title||'School Management',{body:n.message||'You have a new school message.'})}catch(e){}}}
+   if(!seenDriverNotifications.has(n.id)){seenDriverNotifications.add(n.id);if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&document.visibilityState==='hidden'){try{new Notification(n.title||'School Management',{body:n.message||'You have a new school message.'})}catch(e){}}}
   })
  },err=>msg('driverNotificationStatus','Could not load school messages: '+err.message))
 }
