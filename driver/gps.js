@@ -19,6 +19,7 @@ let gpsPath = [];
 let trackingSessionId = null;
 let trackingStartedAt = null;
 let lastGpsPoint = null;
+let lastSpeedSample = null;
 let saving = false;
 let pendingPosition = null;
 const activeStudents = new Map();
@@ -29,7 +30,7 @@ function setStatus(message) {
   if (stop) stop.disabled = watchId === null;
 }
 
-function updateGpsMap(position) {
+function updateGpsMap(position, speedKmh = null, recordedAt = null) {
   if (!window.L || !document.getElementById("driverGpsMap")) return;
   if (!gpsMap) {
     gpsMap = L.map("driverGpsMap").setView([position.latitude, position.longitude], 15);
@@ -47,6 +48,9 @@ function updateGpsMap(position) {
       radius: 7, color: "#0878e8", fillColor: "#0878e8", fillOpacity: 1
     }).addTo(gpsMap).bindPopup("Journey start");
   }
+  const speedLabel = speedKmh == null ? "Speed unavailable" : speedKmh.toFixed(1) + " km/h";
+  const timeLabel = recordedAt ? new Date(recordedAt).toLocaleTimeString() : "Time unavailable";
+  L.circleMarker([position.latitude, position.longitude], { radius: 5, color: "#075eb5", fillColor: "#ffffff", fillOpacity: 1, weight: 2 }).addTo(gpsMap).bindPopup("<b>" + speedLabel + "</b><br>" + timeLabel);
   lastGpsPoint = position;
 }
 
@@ -79,11 +83,30 @@ async function savePosition(position) {
     setStatus("GPS returned invalid coordinates. Waiting for a valid location fix…");
     return;
   }
-  const recordedAt = new Date(position.timestamp || Date.now()).toISOString();
-  const speedKmh = c.speed == null || !Number.isFinite(c.speed)
-    ? null : Math.round(c.speed * 3.6 * 10) / 10;
+  const recordedMs = Number(position.timestamp) || Date.now();
+  const recordedAt = new Date(recordedMs).toISOString();
+  let speedKmh = Number.isFinite(c.speed) && c.speed >= 0 ? c.speed * 3.6 : null;
+  // Derive speed from consecutive accurate GPS fixes when the device omits coords.speed.
+  const accuracy = Number.isFinite(c.accuracy) ? c.accuracy : null;
+  const sample = { latitude: c.latitude, longitude: c.longitude, timestamp: recordedMs };
+  if (speedKmh == null && accuracy !== null && accuracy <= 100 && lastSpeedSample) {
+    const elapsedSeconds = (recordedMs - lastSpeedSample.timestamp) / 1000;
+    if (elapsedSeconds >= 1 && elapsedSeconds <= 120) {
+      const toRad = value => value * Math.PI / 180;
+      const dLat = toRad(sample.latitude - lastSpeedSample.latitude);
+      const dLon = toRad(sample.longitude - lastSpeedSample.longitude);
+      const lat1 = toRad(lastSpeedSample.latitude);
+      const lat2 = toRad(sample.latitude);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      const distanceMetres = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      speedKmh = distanceMetres < 5 ? 0 : distanceMetres / elapsedSeconds * 3.6;
+      if (!Number.isFinite(speedKmh) || speedKmh > 180) speedKmh = null;
+    }
+  }
+  if (accuracy !== null && accuracy <= 100) lastSpeedSample = sample;
+  speedKmh = speedKmh == null ? null : Math.round(speedKmh * 10) / 10;
   const point = { latitude: c.latitude, longitude: c.longitude };
-  updateGpsMap(point);
+  updateGpsMap(point, speedKmh, recordedAt);
 
   const studentsAtThisPoint = [...activeStudents.entries()];
   for (const [studentId, studentName] of studentsAtThisPoint) {
@@ -102,8 +125,8 @@ async function savePosition(position) {
       route: driverProfile.route || "",
       latitude: c.latitude,
       longitude: c.longitude,
-      accuracy: Number.isFinite(c.accuracy) ? c.accuracy : null,
-      speed: c.speed == null ? null : c.speed,
+      accuracy,
+      speed: speedKmh == null ? null : speedKmh / 3.6,
       speedKmh,
       recordedAt,
       trackingSessionId,
@@ -155,6 +178,7 @@ function startGpsWatch(isRetry = false) {
   if (!trackingSessionId) {
     gpsPath = [];
     lastGpsPoint = null;
+    lastSpeedSample = null;
     trackingSessionId = "gps-" + Date.now() + "-" + currentUser.uid.slice(0, 8);
     trackingStartedAt = new Date().toISOString();
     if (gpsRoute) gpsRoute.setLatLngs([]);
@@ -182,6 +206,7 @@ function handleStudentMovement(event) {
     pendingPosition = null;
     trackingSessionId = null;
     trackingStartedAt = null;
+    lastSpeedSample = null;
     stopGpsWatch("Trip ended. GPS tracking has stopped.");
     return;
   }
@@ -196,6 +221,7 @@ function handleStudentMovement(event) {
       pendingPosition = null;
       trackingSessionId = null;
       trackingStartedAt = null;
+      lastSpeedSample = null;
       stopGpsWatch("All picked-up students have been dropped. GPS tracking stopped.");
     } else {
       setStatus("Student dropped. GPS continues for " + activeStudents.size + " remaining student(s).");
@@ -225,6 +251,7 @@ onAuthStateChanged(auth, async user => {
   pendingPosition = null;
   trackingSessionId = null;
   trackingStartedAt = null;
+  lastSpeedSample = null;
   stopGpsWatch(user ? "Verifying driver account…" : "Sign in to enable GPS tracking.");
   if (!user) return;
   try {
