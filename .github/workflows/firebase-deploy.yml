@@ -87,3 +87,61 @@ jobs:
 
       - name: Deploy Firestore security rules
         run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
+
+  deploy-functions:
+    name: Deploy SMS Cloud Function
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools@latest
+
+      - name: Authenticate with Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "::error::Missing FIREBASE_SERVICE_ACCOUNT repository secret"; exit 1; }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.type!=="service_account" || p.project_id!=="student-movement-tracker" || !p.private_key) throw new Error("Invalid Firebase service account for student-movement-tracker");' "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Deploy SMS function when Africa's Talking credentials are configured
+        env:
+          AT_API_KEY: ${{ secrets.AT_API_KEY }}
+          AT_USERNAME: ${{ vars.AT_USERNAME }}
+          AT_SENDER_ID: ${{ vars.AT_SENDER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AT_API_KEY" ] || [ -z "$AT_USERNAME" ]; then
+            echo "SMS deployment skipped. Add repository secret AT_API_KEY and repository variable AT_USERNAME, then push a commit or run this workflow again."
+            exit 0
+          fi
+          if [ "$AT_USERNAME" = "sandbox" ]; then
+            echo "::error::AT_USERNAME must be your live Africa's Talking username, not sandbox."
+            exit 1
+          fi
+          case "$AT_USERNAME" in *[!A-Za-z0-9_.-]*)
+            echo "::error::AT_USERNAME contains unsupported characters."
+            exit 1
+          esac
+          printf '%s' "$AT_API_KEY" > "$RUNNER_TEMP/at-api-key.txt"
+          printf 'AT_USERNAME=%s\n' "$AT_USERNAME" > functions/.env.student-movement-tracker
+          if [ -n "$AT_SENDER_ID" ]; then
+            case "$AT_SENDER_ID" in *[!A-Za-z0-9_.-]*)
+              echo "::error::AT_SENDER_ID contains unsupported characters."
+              exit 1
+            esac
+            printf 'AT_SENDER_ID=%s\n' "$AT_SENDER_ID" >> functions/.env.student-movement-tracker
+          fi
+          firebase functions:secrets:set AT_API_KEY --data-file "$RUNNER_TEMP/at-api-key.txt" --project student-movement-tracker --force
+          npm --prefix functions install
+          firebase deploy --only functions:sendSchoolParentSms --project student-movement-tracker --non-interactive
+          rm -f "$RUNNER_TEMP/at-api-key.txt" functions/.env.student-movement-tracker
