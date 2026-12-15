@@ -43,3 +43,17 @@ GPS tracking requires HTTPS, browser location permission, and the driver page to
 After the administrator signs in, the dashboard's **Download report CSV** button exports the currently selected daily or monthly report. The direct download route is `https://student-movement-admin.web.app/?download=csv`; it requires administrator sign-in and starts the CSV download after the report data loads.
 
 Deployment note: the authenticated CSV shortcut is available at `https://student-movement-admin.web.app/?download=csv` after the corrected export script is deployed.
+
+
+## School parent SMS (Africa's Talking)
+
+The School Management portal already includes a parent SMS form and a callable Cloud Function named `sendSchoolParentSms`. The function checks that the sender is an active school-management account and that every selected parent belongs to the same school. It records provider responses in `parent_sms_logs`.
+
+To enable live SMS without placing credentials in browser code:
+
+1. In GitHub repository Settings → Secrets and variables → Actions, add the repository secret `AT_API_KEY` using the live API key from your Africa's Talking account.
+2. In the same page under Variables, add `AT_USERNAME` using your live Africa's Talking username (not `sandbox`). If you have an approved sender ID, optionally add `AT_SENDER_ID`.
+3. Confirm the existing `FIREBASE_SERVICE_ACCOUNT` repository secret is present and belongs to the `student-movement-tracker` Firebase project.
+4. Push a commit to `main` or manually run **Deploy Firebase Hosting** in GitHub Actions. The SMS function deployment job will store `AT_API_KEY` in Firebase Secret Manager and deploy `sendSchoolParentSms`. If the Africa's Talking settings are not present, that job safely skips SMS deployment.
+
+SMS delivery is chargeable and depends on Africa's Talking account approval, available balance, sender-ID approval (if used), and valid parent phone numbers. A provider acceptance response is not proof that a handset received the message.
