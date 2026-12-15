@@ -114,6 +114,10 @@ service cloud.firestore {
       allow update: if isPrimaryAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
       allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
+    match /parent_notifications/{notificationId} {
+      allow read, delete: if isParent() && resource.data.parentUid == request.auth.uid;
+      allow create, update: if false;
+    }
     match /school_driver_notifications/{notificationId} {
       allow create: if isSchoolManager()
         && request.resource.data.schoolId == mySchoolId()
