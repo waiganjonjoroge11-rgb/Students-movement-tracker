@@ -25,7 +25,7 @@
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,deleteDoc,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import {firebaseConfig} from '../monitor/firebase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
@@ -89,6 +89,9 @@ function watchEmergencyAlerts(){
     ack.onclick=async()=>{ack.disabled=true;try{await updateDoc(doc(db,'emergency_alerts',a.id),{status:'acknowledged',acknowledged:true,acknowledgedAt:serverTimestamp(),acknowledgedBy:auth.currentUser.uid,acknowledgedByName:profile.schoolName||'School Management'})}catch(e){ack.disabled=false;status('emergencyAlarmStatus','Could not acknowledge alert: '+e.message)}};
     card.append(ack);
    }
+   const remove=document.createElement('button');remove.type='button';remove.textContent='Delete emergency alert';remove.style.cssText='background:#b42318;margin:8px 8px 0 0;width:auto';
+   remove.onclick=async()=>{if(!confirm('Permanently delete this emergency alert? This cannot be undone.'))return;remove.disabled=true;try{await deleteDoc(doc(db,'emergency_alerts',a.id));status('emergencyAlarmStatus','Emergency alert deleted.')}catch(e){remove.disabled=false;status('emergencyAlarmStatus','Could not delete emergency alert: '+e.message)}};
+   card.append(remove);
    box.append(card);
    if(a.status!=='acknowledged'&&!a.acknowledged&&!seenEmergencyAlerts.has(a.id)){
     seenEmergencyAlerts.add(a.id);playEmergencyAlarm();
