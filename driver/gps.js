@@ -119,6 +119,11 @@ function startGpsWatch() {
 function handleStudentMovement(event) {
   const detail = event.detail || {};
   const studentId = detail.studentId;
+  if (detail.action === "end-trip") {
+    activeStudents.clear();
+    stopGpsWatch("Trip ended by the driver. Automatic GPS tracking has stopped.");
+    return;
+  }
   if (!studentId) return;
   if (detail.action === "picked") {
     activeStudents.set(studentId, detail.studentName || studentId);
