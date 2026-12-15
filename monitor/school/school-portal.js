@@ -72,7 +72,7 @@ $('parentNotificationForm').onsubmit=async e=>{
  finally{button.disabled=false}
 };
 $('parentSmsForm').onsubmit=async e=>{
- e.preventDefault();const form=$('parentSmsForm'),button=form.querySelector('button[type="submit]'),target=$('parentSmsTarget').value;
+ e.preventDefault();const form=$('parentSmsForm'),button=form.querySelector('button[type="submit"]'),target=$('parentSmsTarget').value;
  const message=[$('parentSmsTitle').value.trim(),$('parentSmsMessage').value.trim()].filter(Boolean).join(': ');
  if(!target||!message){status('parentSmsStatus','Choose a parent and enter a message.');return}
  const recipients=target==='__all__'?parents.filter(p=>p.active!==false):parents.filter(p=>p.id===target&&p.active!==false);
