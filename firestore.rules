@@ -134,6 +134,11 @@ service cloud.firestore {
         || (isParent() && resource.data.parentUid == request.auth.uid);
       allow update: if false;
     }
+    match /parent_sms_logs/{logId} {
+      // SMS logs are written only by the trusted Cloud Function (Admin SDK).
+      allow read: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+      allow create, update, delete: if false;
+    }
     match /school_driver_notifications/{notificationId} {
       allow create: if isSchoolManager()
         && request.resource.data.schoolId == mySchoolId()
