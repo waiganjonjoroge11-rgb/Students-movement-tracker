@@ -10,6 +10,7 @@ const start = document.getElementById("gpsStart");
 const stop = document.getElementById("gpsStop");
 const status = document.getElementById("gpsStatus");
 let watchId = null;
+let retryTimer = null;
 let currentUser = null;
 let driverProfile = null;
 let gpsMap = null;
@@ -19,21 +20,8 @@ let trackingSessionId = null;
 let trackingStartedAt = null;
 let lastGpsPoint = null;
 let saving = false;
+let pendingPosition = null;
 const activeStudents = new Map();
-
-function updateGpsMap(position) {
-  if (!window.L || !document.getElementById("driverGpsMap")) return;
-  if (!gpsMap) {
-    gpsMap = L.map("driverGpsMap").setView([position.latitude, position.longitude], 15);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(gpsMap);
-    gpsRoute = L.polyline([], { color: "#0878e8", weight: 6, opacity: 0.95 }).addTo(gpsMap);
-  }
-  gpsPath.push([position.latitude, position.longitude]);
-  gpsRoute.setLatLngs(gpsPath);
-  gpsMap.setView([position.latitude, position.longitude], Math.max(gpsMap.getZoom(), 15));
-  if (!lastGpsPoint) L.circleMarker([position.latitude, position.longitude], { radius: 7, color: "#0878e8", fillColor: "#0878e8", fillOpacity: 1 }).addTo(gpsMap).bindPopup("Journey start");
-  lastGpsPoint = position;
-}
 
 function setStatus(message) {
   if (status) status.textContent = message;
@@ -41,79 +29,149 @@ function setStatus(message) {
   if (stop) stop.disabled = watchId === null;
 }
 
-function stopGpsWatch(message = "No picked-up students are currently being tracked. GPS is stopped.") {
-  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
-  watchId = null;
-  if (message) setStatus(message);
+function updateGpsMap(position) {
+  if (!window.L || !document.getElementById("driverGpsMap")) return;
+  if (!gpsMap) {
+    gpsMap = L.map("driverGpsMap").setView([position.latitude, position.longitude], 15);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "© OpenStreetMap"
+    }).addTo(gpsMap);
+    gpsRoute = L.polyline([], { color: "#0878e8", weight: 6, opacity: 0.95 }).addTo(gpsMap);
+  }
+  gpsPath.push([position.latitude, position.longitude]);
+  gpsRoute.setLatLngs(gpsPath);
+  gpsMap.setView([position.latitude, position.longitude], Math.max(gpsMap.getZoom(), 15));
+  if (!lastGpsPoint) {
+    L.circleMarker([position.latitude, position.longitude], {
+      radius: 7, color: "#0878e8", fillColor: "#0878e8", fillOpacity: 1
+    }).addTo(gpsMap).bindPopup("Journey start");
+  }
+  lastGpsPoint = position;
 }
 
-function startGpsWatch() {
+function stopGpsWatch(message = "GPS tracking is stopped.") {
+  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+  setStatus(message);
+}
+
+function scheduleGpsRetry(error) {
+  watchId = null;
+  if (error && error.code === 1) {
+    setStatus("Location permission is denied. Allow location access for this driver app, then press Resume GPS.");
+    return;
+  }
+  setStatus("GPS signal interrupted. Retrying automatically in 5 seconds… " + (error?.message || ""));
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (activeStudents.size > 0 && currentUser && document.visibilityState !== "prerender") startGpsWatch(true);
+  }, 5000);
+}
+
+async function savePosition(position) {
+  if (!currentUser || activeStudents.size === 0) return;
+  const c = position.coords;
+  if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) {
+    setStatus("GPS returned invalid coordinates. Waiting for a valid location fix…");
+    return;
+  }
+  const recordedAt = new Date(position.timestamp || Date.now()).toISOString();
+  const speedKmh = c.speed == null || !Number.isFinite(c.speed)
+    ? null : Math.round(c.speed * 3.6 * 10) / 10;
+  const point = { latitude: c.latitude, longitude: c.longitude };
+  updateGpsMap(point);
+
+  const studentsAtThisPoint = [...activeStudents.entries()];
+  for (const [studentId, studentName] of studentsAtThisPoint) {
+    if (!activeStudents.has(studentId)) continue;
+    await addDoc(collection(db, "movement_history"), {
+      type: "vehicle-location",
+      studentId,
+      studentName,
+      driverUid: currentUser.uid,
+      schoolId: driverProfile.schoolId,
+      driverName: driverProfile.name || currentUser.displayName || "Driver",
+      driverEmail: currentUser.email || "",
+      driverPhone: driverProfile.phone || "",
+      driverVehicle: driverProfile.vehicle || "",
+      vehicle: driverProfile.vehicle || "",
+      route: driverProfile.route || "",
+      latitude: c.latitude,
+      longitude: c.longitude,
+      accuracy: Number.isFinite(c.accuracy) ? c.accuracy : null,
+      speed: c.speed == null ? null : c.speed,
+      speedKmh,
+      recordedAt,
+      trackingSessionId,
+      trackingStartedAt,
+      createdAt: serverTimestamp()
+    });
+  }
+  setStatus("GPS RECORDING · " + activeStudents.size + " student(s) · " +
+    (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") +
+    " · " + new Date(recordedAt).toLocaleTimeString() +
+    " · Accuracy " + (Number.isFinite(c.accuracy) ? Math.round(c.accuracy) + " m" : "unavailable") +
+    ". Keep the app open during the trip.");
+}
+
+async function drainPositionQueue() {
+  if (saving || !pendingPosition) return;
+  saving = true;
+  try {
+    while (pendingPosition && activeStudents.size > 0) {
+      const next = pendingPosition;
+      pendingPosition = null;
+      await savePosition(next);
+    }
+  } catch (error) {
+    setStatus("GPS location was received but could not be saved: " + error.message +
+      ". Check internet connection and Firestore access.");
+  } finally {
+    saving = false;
+    if (pendingPosition && activeStudents.size > 0) drainPositionQueue();
+  }
+}
+
+function startGpsWatch(isRetry = false) {
   if (watchId !== null || activeStudents.size === 0) return;
-  if (!currentUser || !driverProfile?.schoolId) {
-    setStatus("Sign in with an assigned school driver account before GPS can start.");
+  if (!currentUser || !driverProfile?.schoolId || driverProfile.role !== "driver") {
+    setStatus("GPS cannot start: sign in with a driver account assigned to a school.");
     return;
   }
   if (!("geolocation" in navigator)) {
-    setStatus("This browser does not support GPS location.");
+    setStatus("This device/browser does not support GPS location.");
     return;
   }
   if (!window.isSecureContext) {
-    setStatus("GPS requires a secure HTTPS website.");
+    setStatus("GPS requires the secure HTTPS driver website.");
     return;
   }
-  gpsPath = [];
-  lastGpsPoint = null;
-  trackingSessionId = "gps-" + Date.now() + "-" + currentUser.uid.slice(0, 8);
-  trackingStartedAt = new Date().toISOString();
-  if (gpsRoute) gpsRoute.setLatLngs([]);
-  setStatus("A student has been picked up. Starting GPS automatically; allow location access.");
-  watchId = navigator.geolocation.watchPosition(async position => {
-    if (!currentUser || saving || activeStudents.size === 0) return;
-    saving = true;
-    const c = position.coords;
-    const recordedAt = new Date(position.timestamp || Date.now()).toISOString();
-    const speedKmh = c.speed == null || !Number.isFinite(c.speed) ? null : Math.round(c.speed * 3.6 * 10) / 10;
-    updateGpsMap({ latitude: c.latitude, longitude: c.longitude });
-    const studentsAtThisPoint = [...activeStudents.entries()];
-    try {
-      for (const [studentId, studentName] of studentsAtThisPoint) {
-        // A dropped child is removed immediately and receives no later GPS points.
-        if (!activeStudents.has(studentId)) continue;
-        await addDoc(collection(db, "movement_history"), {
-          type: "vehicle-location",
-          studentId,
-          studentName,
-          driverUid: currentUser.uid,
-          schoolId: driverProfile.schoolId,
-          driverName: driverProfile.name || currentUser.displayName || "Driver",
-          driverEmail: currentUser.email || "",
-          driverPhone: driverProfile.phone || "",
-          driverVehicle: driverProfile.vehicle || "",
-          vehicle: driverProfile.vehicle || "",
-          route: driverProfile.route || "",
-          latitude: c.latitude,
-          longitude: c.longitude,
-          accuracy: c.accuracy,
-          speed: c.speed == null ? null : c.speed,
-          speedKmh,
-          recordedAt,
-          trackingSessionId,
-          trackingStartedAt,
-          createdAt: serverTimestamp()
-        });
-      }
-      setStatus("Automatic GPS active for " + activeStudents.size + " picked-up student(s) · " +
-        (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") + " · " +
-        new Date(recordedAt).toLocaleTimeString() + " · Accuracy " + Math.round(c.accuracy) + " m.");
-    } catch (error) {
-      setStatus("Could not save GPS location: " + error.message);
-    } finally {
-      saving = false;
-    }
-  }, error => {
-    stopGpsWatch("GPS error: " + error.message + ". Check location permission and GPS settings.");
-  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
-  setStatus("GPS automatically started for " + activeStudents.size + " picked-up student(s). Keep this page open.");
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+  if (!trackingSessionId) {
+    gpsPath = [];
+    lastGpsPoint = null;
+    trackingSessionId = "gps-" + Date.now() + "-" + currentUser.uid.slice(0, 8);
+    trackingStartedAt = new Date().toISOString();
+    if (gpsRoute) gpsRoute.setLatLngs([]);
+  }
+  setStatus(isRetry ? "Reconnecting to GPS…" : "A student has been picked up. Waiting for the first GPS location…");
+  try {
+    watchId = navigator.geolocation.watchPosition(position => {
+      pendingPosition = position;
+      drainPositionQueue();
+    }, error => {
+      scheduleGpsRetry(error);
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+    if (watchId === null) scheduleGpsRetry({ message: "The device did not start GPS." });
+    else setStatus("GPS requested. Waiting for a location fix…");
+  } catch (error) {
+    scheduleGpsRetry(error);
+  }
 }
 
 function handleStudentMovement(event) {
@@ -121,51 +179,65 @@ function handleStudentMovement(event) {
   const studentId = detail.studentId;
   if (detail.action === "end-trip") {
     activeStudents.clear();
-    stopGpsWatch("Trip ended by the driver. Automatic GPS tracking has stopped.");
+    pendingPosition = null;
+    trackingSessionId = null;
+    trackingStartedAt = null;
+    stopGpsWatch("Trip ended. GPS tracking has stopped.");
     return;
   }
   if (!studentId) return;
   if (detail.action === "picked") {
     activeStudents.set(studentId, detail.studentName || studentId);
     if (activeStudents.size === 1) startGpsWatch();
-    else setStatus("Automatic GPS active for " + activeStudents.size + " picked-up student(s).");
+    else setStatus("GPS recording for " + activeStudents.size + " picked-up student(s).");
   } else if (detail.action === "dropped") {
     activeStudents.delete(studentId);
     if (activeStudents.size === 0) {
-      stopGpsWatch("All picked-up students have been dropped. GPS tracking stopped automatically.");
+      pendingPosition = null;
+      trackingSessionId = null;
+      trackingStartedAt = null;
+      stopGpsWatch("All picked-up students have been dropped. GPS tracking stopped.");
     } else {
-      setStatus("Child dropped. GPS continues for " + activeStudents.size + " remaining picked-up student(s).");
+      setStatus("Student dropped. GPS continues for " + activeStudents.size + " remaining student(s).");
     }
   }
 }
 
 window.addEventListener("student-movement:gps", handleStudentMovement);
+start?.addEventListener("click", () => {
+  if (activeStudents.size) startGpsWatch();
+  else setStatus("GPS starts automatically when a student is marked as picked up.");
+});
+stop?.addEventListener("click", () => stopGpsWatch("GPS manually paused. Press Resume GPS to continue."));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && activeStudents.size > 0 && watchId === null && retryTimer === null) {
+    startGpsWatch(true);
+  }
+});
+window.addEventListener("pageshow", () => {
+  if (activeStudents.size > 0 && watchId === null && retryTimer === null) startGpsWatch(true);
+});
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   driverProfile = null;
   activeStudents.clear();
-  stopGpsWatch(user ? "Loading driver profile before automatic GPS tracking…" : "Sign in to enable automatic GPS tracking.");
+  pendingPosition = null;
+  trackingSessionId = null;
+  trackingStartedAt = null;
+  stopGpsWatch(user ? "Verifying driver account…" : "Sign in to enable GPS tracking.");
   if (!user) return;
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
     driverProfile = snap.exists() ? snap.data() : null;
-    if (!driverProfile?.schoolId || driverProfile.role !== "driver") {
-      setStatus("This driver account is not assigned to a school. GPS is unavailable.");
+    if (!driverProfile?.schoolId || driverProfile.role !== "driver" || driverProfile.active === false) {
+      setStatus("This account is not an active driver assigned to a school. GPS is unavailable.");
       stopGpsWatch(null);
     } else {
-      setStatus("GPS is ready. It will start automatically when you mark a child as picked up.");
+      setStatus("GPS is ready. It starts automatically when a student is picked up.");
     }
-  } catch (e) {
-    setStatus("Could not verify driver school: " + e.message);
+  } catch (error) {
+    setStatus("Could not verify driver account: " + error.message);
     stopGpsWatch(null);
   }
-});
-
-start?.addEventListener("click", () => {
-  if (activeStudents.size) startGpsWatch();
-  else setStatus("GPS starts automatically after you mark a child as picked up.");
-});
-stop?.addEventListener("click", () => {
-  stopGpsWatch("GPS manually paused. It will resume when the next child is picked up.");
 });
