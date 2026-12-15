@@ -1,7 +1,11 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getFirestore, FieldPath } = require("firebase-admin/firestore");
+const { getFirestore, FieldPath, FieldValue } = require("firebase-admin/firestore");
+const { defineSecret, defineString } = require("firebase-functions/params");
+const AT_API_KEY = defineSecret("AT_API_KEY");
+const AT_USERNAME = defineString("AT_USERNAME");
+const AT_SENDER_ID = defineString("AT_SENDER_ID", { default: "" });
 
 initializeApp();
 
@@ -156,3 +160,69 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
 });
 
 
+
+
+function normalizeKenyanSmsPhone(value) {
+  let phone = String(value || "").replace(/[\\s()-]/g, "");
+  if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
+  else if (phone.startsWith("254")) phone = "+" + phone;
+  else if (/^[17]\\d{8}$/.test(phone)) phone = "+254" + phone;
+  if (!/^\\+254[17]\\d{8}$/.test(phone)) {
+    throw new HttpsError("invalid-argument", "A valid Kenyan mobile number is required (07…, 01… or +254…).");
+  }
+  return phone;
+}
+
+exports.sendSchoolParentSms = onCall({ timeoutSeconds: 120, memory: "256MiB", secrets: [AT_API_KEY] }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in as school management first.");
+  const callerSnap = await db.collection("users").doc(request.auth.uid).get();
+  if (!callerSnap.exists || callerSnap.get("role") !== "school_management" || callerSnap.get("active") === false || !callerSnap.get("schoolId")) {
+    throw new HttpsError("permission-denied", "Only an active school-management account can send parent SMS messages.");
+  }
+  const schoolId = String(callerSnap.get("schoolId"));
+  const message = String(request.data?.message || "").trim();
+  const parentUids = [...new Set((Array.isArray(request.data?.parentUids) ? request.data.parentUids : []).map(x => String(x).trim()).filter(Boolean))];
+  if (!message || message.length > 480) throw new HttpsError("invalid-argument", "SMS message must contain 1–480 characters.");
+  if (!parentUids.length || parentUids.length > 100) throw new HttpsError("invalid-argument", "Select between 1 and 100 parents.");
+  const username = AT_USERNAME.value();
+  const apiKey = AT_API_KEY.value();
+  if (!username || !apiKey || username === "sandbox") {
+    throw new HttpsError("failed-precondition", "Configure a live Africa's Talking username and AT_API_KEY Firebase secret before sending SMS.");
+  }
+  const results = [];
+  for (const uid of parentUids) {
+    const parentSnap = await db.collection("users").doc(uid).get();
+    if (!parentSnap.exists || parentSnap.get("role") !== "parent" || parentSnap.get("schoolId") !== schoolId || parentSnap.get("active") === false) {
+      results.push({ uid, status: "failed", reason: "Parent account is not active or does not belong to this school." });
+      continue;
+    }
+    const parent = parentSnap.data();
+    let phone;
+    try { phone = normalizeKenyanSmsPhone(parent.phone || parent.phoneNumber || parent.mobile || parent.parentContact); }
+    catch (error) {
+      results.push({ uid, status: "failed", reason: error.message });
+      await db.collection("parent_sms_logs").add({ schoolId, parentUid: uid, parentName: parent.name || "Parent", phone: String(parent.phone || parent.phoneNumber || parent.mobile || ""), message, status: "failed", providerStatus: error.message, sentBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
+      continue;
+    }
+    try {
+      const form = new URLSearchParams({ username, to: phone, message });
+      if (AT_SENDER_ID.value()) form.set("from", AT_SENDER_ID.value());
+      const response = await fetch("https://api.africastalking.com/version1/messaging", {
+        method: "POST",
+        headers: { apiKey, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString()
+      });
+      const payload = await response.json().catch(() => ({}));
+      const recipient = payload?.SMSMessageData?.Recipients?.[0];
+      const ok = response.ok && recipient && String(recipient.statusCode) === "101";
+      const providerStatus = recipient?.status || payload?.SMSMessageData?.Message || response.statusText || "Provider did not confirm acceptance";
+      const status = ok ? "accepted" : "failed";
+      await db.collection("parent_sms_logs").add({ schoolId, parentUid: uid, parentName: parent.name || "Parent", phone, message, status, providerStatus: String(providerStatus).slice(0, 300), messageId: recipient?.messageId || "", cost: recipient?.cost || "", sentBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
+      results.push({ uid, status, providerStatus });
+    } catch (error) {
+      await db.collection("parent_sms_logs").add({ schoolId, parentUid: uid, parentName: parent.name || "Parent", phone, message, status: "failed", providerStatus: String(error.message || error).slice(0, 300), sentBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
+      results.push({ uid, status: "failed", reason: String(error.message || error) });
+    }
+  }
+  return { accepted: results.filter(x => x.status === "accepted").length, failed: results.filter(x => x.status === "failed").length, results };
+});
