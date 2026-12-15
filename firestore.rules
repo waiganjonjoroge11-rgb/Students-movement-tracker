@@ -134,6 +134,26 @@ service cloud.firestore {
         || (isParent() && resource.data.parentUid == request.auth.uid);
       allow update: if false;
     }
+    match /parent_messages/{messageId} {
+      allow create: if isParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.status == 'unread'
+        && request.resource.data.subject is string
+        && request.resource.data.message is string
+        && request.resource.data.studentId is string
+        && request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds
+        && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+        && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == profile().schoolId;
+      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow update: if isSchoolManager()
+        && resource.data.schoolId == mySchoolId()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','readAt','readBy'])
+        && request.resource.data.status == 'read'
+        && request.resource.data.readBy == request.auth.uid;
+      allow delete: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+    }
     match /parent_sms_logs/{logId} {
       // SMS logs are written only by the trusted Cloud Function (Admin SDK).
       allow read: if isSchoolManager() && resource.data.schoolId == mySchoolId();
