@@ -32,7 +32,8 @@ function startDriverNotificationHistory(){
    const h=document.createElement('strong');h.textContent=n.title||'Driver notification';
    const body=document.createElement('p');body.textContent=n.message||'';
    const meta=document.createElement('p');meta.className='muted';meta.textContent='To: '+(n.driverName||'Driver')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just sent')+' · '+(n.acknowledged?'Acknowledged':'Awaiting driver acknowledgement');
-   card.append(h,body,meta);box.append(card)
+   const del=document.createElement('button');del.type='button';del.textContent='Delete notification';del.style.cssText='width:auto;background:#a52828;margin-top:4px';del.onclick=async()=>{if(!confirm('Permanently delete this notification for '+(n.driverName||'the driver')+'? This cannot be undone.'))return;del.disabled=true;del.textContent='Deleting…';try{await deleteDoc(doc(db,'school_driver_notifications',n.id));status('driverNotificationStatus','Notification deleted.');}catch(err){del.disabled=false;del.textContent='Delete notification';status('driverNotificationStatus','Could not delete notification: '+err.message)}};
+   card.append(h,body,meta,del);box.append(card)
   })
  },err=>{box.textContent='Could not load notification history: '+err.message})
 }
