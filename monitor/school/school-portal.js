@@ -31,7 +31,7 @@ function startDriverNotificationHistory(){
   rows.forEach(n=>{const card=document.createElement('div');card.style.cssText='border:1px solid #dce4ec;border-radius:9px;padding:11px;margin:8px 0';
    const h=document.createElement('strong');h.textContent=n.title||'Driver notification';
    const body=document.createElement('p');body.textContent=n.message||'';
-   const meta=document.createElement('p');meta.className='muted';meta.textContent='To: '+(n.driverName||'Driver')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just sent')+' · '+(n.read?'Read':'Unread');
+   const meta=document.createElement('p');meta.className='muted';meta.textContent='To: '+(n.driverName||'Driver')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just sent')+' · '+(n.acknowledged?'Acknowledged':'Awaiting driver acknowledgement');
    card.append(h,body,meta);box.append(card)
   })
  },err=>{box.textContent='Could not load notification history: '+err.message})
@@ -44,7 +44,7 @@ $('driverNotificationForm').onsubmit=async e=>{
  if(!recipients.length){status('driverNotificationStatus','No active driver was found for this selection.');return}
  button.disabled=true;status('driverNotificationStatus','Sending to '+recipients.length+' driver(s)…');
  try{
-  for(let i=0;i<recipients.length;i+=400){const batch=writeBatch(db);recipients.slice(i,i+400).forEach(d=>{const ref=doc(collection(db,'school_driver_notifications'));batch.set(ref,{schoolId:profile.schoolId,driverUid:d.id,driverName:d.name||d.email||'Driver',title,message,sentBy:auth.currentUser.uid,sentByName:profile.schoolName||'School Management',createdAt:serverTimestamp(),read:false})});await batch.commit()}
+  for(let i=0;i<recipients.length;i+=400){const batch=writeBatch(db);recipients.slice(i,i+400).forEach(d=>{const ref=doc(collection(db,'school_driver_notifications'));batch.set(ref,{schoolId:profile.schoolId,driverUid:d.id,driverName:d.name||d.email||'Driver',title,message,sentBy:auth.currentUser.uid,sentByName:profile.schoolName||'School Management',createdAt:serverTimestamp(),read:false,acknowledged:false})});await batch.commit()}
   $('notificationTitle').value='';$('notificationMessage').value='';status('driverNotificationStatus','Notification sent successfully to '+recipients.length+' driver(s).'); 
  }catch(err){status('driverNotificationStatus','Notification could not be sent: '+err.message)}
  finally{button.disabled=false}
