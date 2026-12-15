@@ -133,7 +133,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt','acknowledged','acknowledgedAt','acknowledgedBy'])
         && request.resource.data.acknowledged == true
         && request.resource.data.acknowledgedBy == request.auth.uid;
-      allow delete: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+      allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
     }
     match /emergency_alerts/{alertId} {
       allow create: if isDriver()
