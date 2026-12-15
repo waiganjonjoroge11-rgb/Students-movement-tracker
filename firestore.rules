@@ -94,7 +94,7 @@ service cloud.firestore {
       allow update: if isAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverPhotoURL']));
-      allow delete: if isAdmin() || sameSchool(resource.data);
+      allow delete: if isAdmin() || sameSchool(resource.data) || linkedStudent(resource.data.studentId);
     }
     match /movement_history/{recordId} {
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
