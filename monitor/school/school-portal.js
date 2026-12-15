@@ -18,7 +18,7 @@ function status(id,msg){$(id).textContent=msg}
 function row(body,values,action){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}if(action){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.background='#a52828';b.style.width='auto';b.onclick=action.onClick;td.append(b);tr.append(td)}body.append(tr)}
 $('signin').onclick=async()=>{const b=$('signin'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the official school email first.');$('email').focus();return}if(!$('password').value){status('loginMsg','Enter the school account password.');$('password').focus();return}b.disabled=true;status('loginMsg','Signing in…');try{if(navigator.onLine===false)throw Object.assign(new Error('Your device reports that it is offline. Turn on Wi-Fi or mobile data and try again.'),{code:'auth/network-request-failed'});await withTimeout(setPersistence(auth,browserLocalPersistence),'Saving sign-in session',30000);await withTimeout(signInWithEmailAndPassword(auth,email,$('password').value),'School sign-in',60000);status('loginMsg','Sign-in successful. Checking your school profile…')}catch(e){const messages={'auth/invalid-credential':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/invalid-login-credentials':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/user-not-found':'No Firebase login exists for this email. Ask the central administrator to confirm the registered school email.','auth/wrong-password':'Incorrect password. Use Forgot password to reset it.','auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.','auth/network-request-failed':'Network error. Check your internet connection and try again.','auth/timeout':'Firebase Authentication did not respond in time. Check your connection and retry; if it repeats, the Firebase Auth service or network route is not responding.','auth/user-disabled':'This Firebase login is disabled. Ask the central administrator to reactivate it.'};status('loginMsg',messages[e.code]||('Sign-in failed ('+(e.code||'unknown')+'): '+(e.message||e)))}finally{b.disabled=false}};$('resetPassword').onclick=async()=>{const b=$('resetPassword'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the registered school email above, then tap Forgot password.');$('email').focus();return}b.disabled=true;status('loginMsg','Sending password reset email…');try{await sendPasswordResetEmail(auth,email);status('loginMsg','Password reset email sent to '+email+'. Check Inbox and Spam, then use the reset link and return here to sign in.')}catch(e){const messages={'auth/user-not-found':'No Firebase login exists for this email. Confirm the exact registered school email with the central administrator.','auth/invalid-email':'Enter a valid school email address.','auth/too-many-requests':'Too many reset requests. Wait a few minutes and try again.','auth/network-request-failed':'Network error. Check your internet connection and try again.'};status('loginMsg',messages[e.code]||('Password reset failed ('+(e.code||'unknown')+'): '+(e.message||e)))}finally{b.disabled=false}};
 $('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{if(!user){if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null;}profile=null;if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null;}if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null;}$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}$('signin').disabled=true;status('loginMsg','Checking school account…');try{const snap=await withTimeout(getDoc(doc(db,'users',user.uid)),'Checking your school account',18000);if(!snap.exists())throw new Error('No school profile is linked to this login. Ask the central administrator to repair the school account.');const data=snap.data();if(data.role!=='school_management'||data.active===false||typeof data.schoolId!=='string'||!data.schoolId.trim())throw new Error('This login is not linked to an active School Management account. Ask the central administrator to check its role, status and school ID.');profile={uid:user.uid,...data};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;status('loginMsg','');try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Dashboard data could not load: '+e.message)}startEmergencyListener();startDriverNotificationHistory();startParentNotificationHistory();try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)} }catch(e){status('loginMsg','Account verification failed: '+(e.message||e));await signOut(auth)}finally{$('signin').disabled=false}});
+onAuthStateChanged(auth,async user=>{if(!user){if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null;}profile=null;if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null;}if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null;}$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}$('signin').disabled=true;status('loginMsg','Checking school account…');try{const snap=await withTimeout(getDoc(doc(db,'users',user.uid)),'Checking your school account',18000);if(!snap.exists())throw new Error('No school profile is linked to this login. Ask the central administrator to repair the school account.');const data=snap.data();if(data.role!=='school_management'||data.active===false||typeof data.schoolId!=='string'||!data.schoolId.trim())throw new Error('This login is not linked to an active School Management account. Ask the central administrator to check its role, status and school ID.');profile={uid:user.uid,...data};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;status('loginMsg','');try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Dashboard data could not load: '+e.message)}startEmergencyListener();startDriverNotificationHistory();startParentNotificationHistory();startParentSmsHistory();try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)} }catch(e){status('loginMsg','Account verification failed: '+(e.message||e));await signOut(auth)}finally{$('signin').disabled=false}});
 
 function startParentNotificationHistory(){
  if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null}
@@ -44,6 +44,7 @@ function populateParentNotificationTargets(){
  parents.filter(p=>p.active!==false).forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=(p.name||p.email||p.id)+(p.email?' · '+p.email:'');select.append(o)});
  if([...select.options].some(o=>o.value===selected))select.value=selected;
  populateParentNotificationStudents();
+ const sms=$('parentSmsTarget');if(sms){const old=sms.value;sms.innerHTML='<option value="">Choose a parent</option><option value="__all__">All parents in this school</option>';parents.filter(p=>p.active!==false).forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=(p.name||p.email||p.id)+(p.phone?' · '+p.phone:' · No phone number');sms.append(o)});if([...sms.options].some(o=>o.value===old))sms.value=old;}
 }
 function populateParentNotificationStudents(){
  const select=$('parentNotificationStudent');if(!select)return;
@@ -70,6 +71,40 @@ $('parentNotificationForm').onsubmit=async e=>{
  }catch(err){status('parentNotificationStatus','Notification could not be sent: '+err.message)}
  finally{button.disabled=false}
 };
+$('parentSmsForm').onsubmit=async e=>{
+ e.preventDefault();const form=$('parentSmsForm'),button=form.querySelector('button[type="submit]'),target=$('parentSmsTarget').value;
+ const message=[$('parentSmsTitle').value.trim(),$('parentSmsMessage').value.trim()].filter(Boolean).join(': ');
+ if(!target||!message){status('parentSmsStatus','Choose a parent and enter a message.');return}
+ const recipients=target==='__all__'?parents.filter(p=>p.active!==false):parents.filter(p=>p.id===target&&p.active!==false);
+ if(!recipients.length){status('parentSmsStatus','No active parent found for this selection.');return}
+ const withoutPhone=recipients.filter(p=>!(p.phone||p.phoneNumber||p.mobile||p.parentContact));
+ if(withoutPhone.length){status('parentSmsStatus',withoutPhone.length+' selected parent(s) have no registered phone number. Add phone numbers to their profiles before sending.');return}
+ button.disabled=true;status('parentSmsStatus','Submitting SMS to '+recipients.length+' parent(s)…');
+ try{
+  const sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');
+  const send=sdk.httpsCallable(sdk.getFunctions(app),'sendSchoolParentSms');
+  const result=await send({parentUids:recipients.map(p=>p.id),message});
+  const data=result.data||{};
+  $('parentSmsTitle').value='';$('parentSmsMessage').value='';
+  status('parentSmsStatus','SMS request completed. Accepted: '+(data.accepted||0)+' · Failed: '+(data.failed||0)+'. Check the history below for each recipient.');
+ }catch(err){status('parentSmsStatus','SMS could not be sent: '+(err.message||err))}
+ finally{button.disabled=false}
+};
+function startParentSmsHistory(){
+ const box=$('parentSmsHistory');if(!box)return;
+ const q=query(collection(db,'parent_sms_logs'),where('schoolId','==',profile.schoolId));
+ onSnapshot(q,snap=>{
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,40);
+  box.replaceChildren();
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No SMS messages sent yet.';box.append(p);return}
+  rows.forEach(x=>{const card=document.createElement('div');card.style.cssText='border:1px solid #dce4ec;border-radius:9px;padding:10px;margin:7px 0';
+   const title=document.createElement('strong');title.textContent=(x.parentName||'Parent')+' · '+(x.status||'submitted');
+   const msg=document.createElement('p');msg.textContent=x.message||'';
+   const meta=document.createElement('p');meta.className='muted';meta.textContent=(x.phone||'No phone')+' · '+(x.createdAt?.toDate?.()?.toLocaleString?.()||'Just sent')+(x.providerStatus?' · '+x.providerStatus:'');
+   card.append(title,msg,meta);box.append(card);
+  });
+ },err=>{box.textContent='Could not load SMS history: '+err.message});
+}
 function startDriverNotificationHistory(){
  if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null}
  const box=$('driverNotificationHistory');if(!box)return;
