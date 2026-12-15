@@ -25,25 +25,35 @@ $('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email
 $('logout').onclick=()=>signOut(auth);
 onAuthStateChanged(auth,async user=>{if(user){try{const profile=await getDoc(doc(db,'users',user.uid));const role=profile.exists()?profile.data().role:null;if(!['driver','admin'].includes(role)){msg('loginMsg','This account is not assigned a driver role. Ask the administrator to assign role: driver.');await signOut(auth);return}driverProfile={uid:user.uid,...profile.data()};renderDriverProfile();}catch(e){msg('loginMsg','Could not verify your account role: '+e.message);await signOut(auth);return}}$('login').classList.toggle('hidden',!!user);$('app').classList.toggle('hidden',!user);$('logout').classList.toggle('hidden',!user);if(user){startDriverNotifications();await loadStudents();await loadRecent()}else if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}});
 const seenDriverNotifications=new Set();
-$('enableDriverNotifications').onclick=async()=>{if(!('Notification' in window)){msg('driverNotificationStatus','This browser does not support phone notifications. Keep the driver dashboard open to see school messages.');return}const permission=await Notification.requestPermission();msg('driverNotificationStatus',permission==='granted'?'Phone notifications enabled.':'Notifications were not allowed. You can still read messages here.')};
+let driverAlarmContext=null,driverAlarmTimer=null,driverAlarmEnabled=false;
+function stopDriverAlarm(){if(driverAlarmTimer){clearInterval(driverAlarmTimer);driverAlarmTimer=null}if(driverAlarmContext){driverAlarmContext.close().catch(()=>{});driverAlarmContext=null}}
+function playDriverAlarmPulse(){if(!driverAlarmContext||driverAlarmContext.state!=='running')return;const now=driverAlarmContext.currentTime;[0,0.32,0.64].forEach((offset,i)=>{const osc=driverAlarmContext.createOscillator(),gain=driverAlarmContext.createGain();osc.type='sawtooth';osc.frequency.value=i===1?1040:880;gain.gain.setValueAtTime(0.0001,now+offset);gain.gain.exponentialRampToValueAtTime(0.24,now+offset+0.025);gain.gain.setValueAtTime(0.24,now+offset+0.18);gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+0.24);osc.connect(gain);gain.connect(driverAlarmContext.destination);osc.start(now+offset);osc.stop(now+offset+0.26)})}
+function startDriverAlarm(){if(!driverAlarmEnabled||driverAlarmTimer||!driverAlarmContext)return;driverAlarmContext.resume().then(()=>{playDriverAlarmPulse();driverAlarmTimer=setInterval(playDriverAlarmPulse,1250)}).catch(e=>msg('driverNotificationStatus','Tap Enable loud alarm again to allow sound: '+e.message))}
+async function acknowledgeDriverNotification(id,button){button.disabled=true;try{await updateDoc(doc(db,'school_driver_notifications',id),{acknowledged:true,acknowledgedAt:serverTimestamp(),acknowledgedBy:auth.currentUser.uid,read:true,readAt:serverTimestamp()});msg('driverNotificationStatus','Message acknowledged. The alarm will stop when all active messages are acknowledged.')}catch(e){button.disabled=false;msg('driverNotificationStatus','Could not acknowledge message: '+e.message)}}
+$('enableDriverNotifications').textContent='Enable loud alarm & phone notifications';
+$('enableDriverNotifications').onclick=async()=>{try{if('Notification'in window){const permission=await Notification.requestPermission();msg('driverNotificationStatus','Alarm sound enabled. Phone notification permission: '+permission+'. Keep this dashboard open for the repeating alarm.')}else msg('driverNotificationStatus','Phone notifications are unavailable; the loud alarm will work while this dashboard stays open.');const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)throw new Error('This browser does not support alarm audio.');if(!driverAlarmContext)driverAlarmContext=new AudioCtx();await driverAlarmContext.resume();driverAlarmEnabled=true;if(document.querySelector('[data-driver-notification-pending="true"]'))startDriverAlarm();else playDriverAlarmPulse();msg('driverNotificationStatus','Loud alarm enabled. New school messages will sound repeatedly until you acknowledge them.')}catch(e){msg('driverNotificationStatus','Could not enable loud alarm: '+e.message)}};
 function startDriverNotifications(){
  if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}
  if(!driverProfile?.schoolId||!auth.currentUser)return;
  const q=query(collection(db,'school_driver_notifications'),where('driverUid','==',auth.currentUser.uid),where('schoolId','==',driverProfile.schoolId));
  driverNotificationsUnsubscribe=onSnapshot(q,snap=>{
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-  const unread=rows.filter(n=>!n.read);$('driverNotificationCount').textContent=unread.length+' new';
+  const pending=rows.filter(n=>n.acknowledged!==true&&n.read!==true);
+  $('driverNotificationCount').textContent=pending.length+' awaiting acknowledgement';
   const box=$('driverNotificationList');box.replaceChildren();
-  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No school messages yet.';box.append(p);return}
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No school messages yet.';box.append(p);stopDriverAlarm();return}
   rows.slice(0,40).forEach(n=>{
-   const card=document.createElement('article');card.style.cssText='border:1px solid #dce4ec;border-left:5px solid '+(n.read?'#9aa8b5':'#145b91')+';border-radius:10px;padding:12px;margin:9px 0;background:'+(n.read?'#fff':'#f2f7fc');
+   const isPending=n.acknowledged!==true&&n.read!==true;
+   const card=document.createElement('article');card.dataset.driverNotificationPending=String(isPending);card.style.cssText='border:1px solid #dce4ec;border-left:5px solid '+(isPending?'#b42318':'#9aa8b5')+';border-radius:10px;padding:12px;margin:9px 0;background:'+(isPending?'#fff3f1':'#fff');
    const heading=document.createElement('strong');heading.textContent=n.title||'School message';
    const body=document.createElement('p');body.textContent=n.message||'';
-   const meta=document.createElement('p');meta.className='muted small';meta.textContent='From: '+(n.sentByName||'School Management')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just received')+' · '+(n.read?'Read':'New');
-   card.append(heading,body,meta);box.append(card);
-   if(!n.read)updateDoc(doc(db,'school_driver_notifications',n.id),{read:true,readAt:serverTimestamp()}).catch(e=>console.warn('Could not mark school message read:',e));
-   if(!seenDriverNotifications.has(n.id)){seenDriverNotifications.add(n.id);if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&document.visibilityState==='hidden'){try{new Notification(n.title||'School Management',{body:n.message||'You have a new school message.'})}catch(e){}}}
-  })
+   const meta=document.createElement('p');meta.className='muted small';meta.textContent='From: '+(n.sentByName||'School Management')+' · '+(n.createdAt?.toDate?.()?.toLocaleString?.()||'Just received')+' · '+(isPending?'AWAITING ACKNOWLEDGEMENT':'Acknowledged');
+   card.append(heading,body,meta);
+   if(isPending){const ack=document.createElement('button');ack.type='button';ack.textContent='✓ Acknowledge message';ack.style.cssText='background:#18794e;min-height:46px;width:100%';ack.onclick=()=>acknowledgeDriverNotification(n.id,ack);card.append(ack)}
+   box.append(card);
+   if(!seenDriverNotifications.has(n.id)){seenDriverNotifications.add(n.id);if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&document.visibilityState==='hidden'){try{new Notification(n.title||'School Management',{body:(n.message||'New school instruction')+' — open Driver Dashboard and acknowledge.'})}catch(e){}}}
+  });
+  if(pending.length)startDriverAlarm();else stopDriverAlarm();
  },err=>msg('driverNotificationStatus','Could not load school messages: '+err.message))
 }
 
