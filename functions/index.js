@@ -163,11 +163,11 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
 
 
 function normalizeKenyanSmsPhone(value) {
-  let phone = String(value || "").replace(/[\\s()-]/g, "");
+  let phone = String(value || "").replace(/[\s()-]/g, "");
   if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
   else if (phone.startsWith("254")) phone = "+" + phone;
-  else if (/^[17]\\d{8}$/.test(phone)) phone = "+254" + phone;
-  if (!/^\\+254[17]\\d{8}$/.test(phone)) {
+  else if (/^[17]\d{8}$/.test(phone)) phone = "+254" + phone;
+  if (!/^\+254[17]\d{8}$/.test(phone)) {
     throw new HttpsError("invalid-argument", "A valid Kenyan mobile number is required (07…, 01… or +254…).");
   }
   return phone;
