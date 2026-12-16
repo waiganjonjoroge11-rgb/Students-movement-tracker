@@ -1,7 +1,7 @@
-import * as appSdk from 'firebase/app';
-import * as authSdk from 'firebase/auth';
-import * as firestoreSdk from 'firebase/firestore';
-import * as functionsSdk from 'firebase/functions';
+import * as appSdk from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import * as authSdk from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import * as firestoreSdk from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import * as functionsSdk from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js';
 import {firebaseConfig} from '../firebase-config.js';
 import {supabaseConfig} from '../../driver/supabase-config.js';
 async function startSchoolPortal(){
