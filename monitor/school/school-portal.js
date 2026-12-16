@@ -43,7 +43,49 @@ function row(body,values,action){const tr=document.createElement('tr');for(const
 $('studentPhoto').onchange=()=>{const preview=$('studentPhotoPreview'),file=$('studentPhoto').files?.[0];if(!preview)return;if(!file){preview.hidden=true;preview.removeAttribute('src');return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){preview.hidden=true;preview.removeAttribute('src');return}preview.src=URL.createObjectURL(file);preview.hidden=false};
 $('signin').onclick=async()=>{const b=$('signin'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the official school email first.');$('email').focus();return}if(!$('password').value){status('loginMsg','Enter the school account password.');$('password').focus();return}b.disabled=true;status('loginMsg','Signing in…');try{if(navigator.onLine===false)throw Object.assign(new Error('Your device reports that it is offline. Turn on Wi-Fi or mobile data and try again.'),{code:'auth/network-request-failed'});await withTimeout(setPersistence(auth,browserLocalPersistence),'Saving sign-in session',30000);await withTimeout(signInWithEmailAndPassword(auth,email,$('password').value),'School sign-in',60000);status('loginMsg','Sign-in successful. Checking your school profile…')}catch(e){const messages={'auth/invalid-credential':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/invalid-login-credentials':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/user-not-found':'No Firebase login exists for this email. Ask the central administrator to confirm the registered school email.','auth/wrong-password':'Incorrect password. Use Forgot password to reset it.','auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.','auth/network-request-failed':'Network error. Check your internet connection and try again.','auth/timeout':'Firebase Authentication did not respond in time. Check your connection and retry; if it repeats, the Firebase Auth service or network route is not responding.','auth/user-disabled':'This Firebase login is disabled. Ask the central administrator to reactivate it.'};status('loginMsg',messages[e.code]||('Sign-in failed ('+(e.code||'unknown')+'): '+(e.message||e)))}finally{b.disabled=false}};$('resetPassword').onclick=async()=>{const b=$('resetPassword'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the registered school email above, then tap Forgot password.');$('email').focus();return}b.disabled=true;status('loginMsg','Sending password reset email…');try{await sendPasswordResetEmail(auth,email);status('loginMsg','Password reset email sent to '+email+'. Check Inbox and Spam, then use the reset link and return here to sign in.')}catch(e){const messages={'auth/user-not-found':'No Firebase login exists for this email. Confirm the exact registered school email with the central administrator.','auth/invalid-email':'Enter a valid school email address.','auth/too-many-requests':'Too many reset requests. Wait a few minutes and try again.','auth/network-request-failed':'Network error. Check your internet connection and try again.'};status('loginMsg',messages[e.code]||('Password reset failed ('+(e.code||'unknown')+'): '+(e.message||e)))}finally{b.disabled=false}};
 $('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{if(!user){if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null;}if(driverPhotosUnsubscribe){driverPhotosUnsubscribe();driverPhotosUnsubscribe=null;}profile=null;if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null;}if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null;}$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}$('signin').disabled=true;status('loginMsg','Checking school account…');try{const snap=await withTimeout(getDoc(doc(db,'users',user.uid)),'Checking your school account',18000);if(!snap.exists())throw new Error('No school profile is linked to this login. Ask the central administrator to repair the school account.');const data=snap.data();if(data.role!=='school_management'||data.active===false||typeof data.schoolId!=='string'||!data.schoolId.trim())throw new Error('This login is not linked to an active School Management account. Ask the central administrator to check its role, status and school ID.');profile={uid:user.uid,...data};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;status('loginMsg','');try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Dashboard data could not load: '+e.message)}startEmergencyListener();startDriverPhotoListener();startDriverNotificationHistory();startParentNotificationHistory();startParentSmsHistory();try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)} }catch(e){status('loginMsg','Account verification failed: '+(e.message||e));await signOut(auth)}finally{$('signin').disabled=false}});
+async function loadSchoolProfile(user){
+ const retry=$('retrySchoolProfile');if(retry)retry.hidden=true;
+ $('signin').disabled=true;status('loginMsg','Checking school account…');
+ let snap=null,lastError=null;
+ for(let attempt=0;attempt<3;attempt++){
+  try{snap=await withTimeout(getDoc(doc(db,'users',user.uid)),'Checking your school account',15000);lastError=null;break}
+  catch(e){lastError=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1200*(attempt+1)))}
+ }
+ if(lastError){
+  $('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;
+  status('loginMsg','Your Firebase login is active, but the school profile could not be read ('+(lastError.code||lastError.message)+'). This can happen during a Firestore quota or network interruption. You have NOT been signed out. Tap Retry loading school account when the service is available.');
+  if(retry)retry.hidden=false;
+  $('signin').disabled=false;return;
+ }
+ if(!snap||!snap.exists()){
+  status('loginMsg','No school profile is linked to this Firebase login. Ask the central administrator to repair the school account.');
+  await signOut(auth);$('signin').disabled=false;return;
+ }
+ const data=snap.data();
+ if(data.role!=='school_management'||data.active===false||typeof data.schoolId!=='string'||!data.schoolId.trim()){
+  status('loginMsg','This login is not linked to an active School Management account. Ask the central administrator to check its role, status and school ID.');
+  await signOut(auth);$('signin').disabled=false;return;
+ }
+ profile={uid:user.uid,...data};
+ $('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;
+ $('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;status('loginMsg','');
+ try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Signed in successfully. School records could not load yet: '+e.message)}
+ startEmergencyListener();startDriverPhotoListener();startDriverNotificationHistory();startParentNotificationHistory();startParentSmsHistory();
+ try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)}
+ $('signin').disabled=false;
+}
+$('retrySchoolProfile').onclick=async()=>{if(!auth.currentUser)return;$('retrySchoolProfile').disabled=true;try{await loadSchoolProfile(auth.currentUser)}finally{$('retrySchoolProfile').disabled=false}};
+onAuthStateChanged(auth,async user=>{
+ if(!user){
+  if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null;}
+  if(driverPhotosUnsubscribe){driverPhotosUnsubscribe();driverPhotosUnsubscribe=null;}
+  profile=null;
+  if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null;}
+  if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null;}
+  $('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;$('retrySchoolProfile').hidden=true;$('signin').disabled=false;return;
+ }
+ await loadSchoolProfile(user);
+});
 
 function startParentNotificationHistory(){
  if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null}
