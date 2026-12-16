@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   try {
-    const match = (req.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i);
+    const match = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return json({ error: "A signed-in school management session is required." }, 401);
     const { payload } = await jwtVerify(match[1], JWKS, {
       issuer: `https://securetoken.google.com/${PROJECT_ID}`,
