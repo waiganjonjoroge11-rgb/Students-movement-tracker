@@ -147,8 +147,16 @@ $('parentNotificationForm').onsubmit=async e=>{
  button.disabled=true;status('parentNotificationStatus','Sending to '+recipients.length+' parent(s)…');
  try{
   for(let i=0;i<recipients.length;i+=400){const batch=writeBatch(db);recipients.slice(i,i+400).forEach(p=>{const ref=doc(collection(db,'parent_notifications'));batch.set(ref,{schoolId:profile.schoolId,parentUid:p.id,parentName:p.name||'Parent',parentEmail:p.email||'',studentId:student?.id||'',studentName:student?(student.name||student.fullName||'Student'):'',title,message,sentBy:auth.currentUser.uid,sentByName:profile.schoolName||'School Management',createdAt:serverTimestamp(),read:false})});await batch.commit()}
+  let pushSummary='Push notifications could not be sent.';
+  try{
+   const idToken=await auth.currentUser.getIdToken();
+   const pushResponse=await fetch(supabaseConfig.url+'/functions/v1/send-school-parent-push',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+idToken,'Content-Type':'application/json'},body:JSON.stringify({schoolId:profile.schoolId,parentUids:recipients.map(p=>p.id),studentId:student?.id||'',studentName:student?(student.name||student.fullName||'Student'):'',title,message})});
+   const pushData=await pushResponse.json().catch(()=>({}));
+   if(!pushResponse.ok||!pushData.ok)throw new Error(pushData.error||'Push service returned HTTP '+pushResponse.status);
+   pushSummary='Phone push alerts sent: '+(pushData.pushSent||0)+' · Failed: '+(pushData.pushFailed||0)+'.';
+  }catch(pushError){pushSummary='Dashboard notifications saved, but phone push failed: '+(pushError.message||pushError)+'. Parents can still read the message in their dashboard.'}
   $('parentNotificationTitle').value='';$('parentNotificationMessage').value='';
-  status('parentNotificationStatus','Notification sent successfully to '+recipients.length+' parent(s). It is now available in their parent dashboard.');
+  status('parentNotificationStatus','Notification saved for '+recipients.length+' parent(s). '+pushSummary);
  }catch(err){status('parentNotificationStatus','Notification could not be sent: '+err.message)}
  finally{button.disabled=false}
 };
