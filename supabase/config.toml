@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.driver-photo-delete]
 verify_jwt = false
+
+[functions.student-photo-upload]
+verify_jwt = false
