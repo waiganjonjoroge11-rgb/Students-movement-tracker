@@ -43,7 +43,14 @@ Deno.serve(async (req) => {
     });
     if (!profileResponse.ok) {
       const detail = (await profileResponse.text()).slice(0, 200);
-      return json({ error: `Could not verify your school account (Firestore HTTP ${profileResponse.status}). ${detail}` }, 403);
+      const status = profileResponse.status === 429 ? 429 : 403;
+      return json({
+        error: profileResponse.status === 429
+          ? "Firebase Firestore quota is exhausted. The photo was not uploaded. Your student details may already be saved; retry the photo after the quota resets or the Firebase project owner enables billing."
+          : `Could not verify your school account (Firestore HTTP ${profileResponse.status}). ${detail}`,
+        code: profileResponse.status === 429 ? "FIRESTORE_QUOTA_EXCEEDED" : "SCHOOL_ACCOUNT_VERIFICATION_FAILED",
+        retryable: profileResponse.status === 429,
+      }, status);
     }
     const userProfile = await profileResponse.json();
     const role = userProfile.fields?.role?.stringValue || "";
