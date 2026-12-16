@@ -18,7 +18,7 @@
 (function(){
  const status=document.getElementById('loginMsg'),button=document.getElementById('signin');
  function show(message){if(status)status.textContent=message}
- window.addEventListener('error',function(event){show('Driver app loading error: '+(event.message||'A script failed to load')+'. Refresh the page. If this continues, send this message to support.');});
+ window.addEventListener('error',function(event){show('Driver app loading error: '+(event.message||'A script failed to load')+(event.filename?' | '+event.filename:'')+(event.lineno?':'+event.lineno+':'+(event.colno||0):'')+'. Refresh the page. If this continues, send this message to support.');});
  window.addEventListener('unhandledrejection',function(event){const reason=event.reason;show('Driver app error: '+(reason&&reason.message?reason.message:String(reason||'Unknown error')));});
  if(button)button.addEventListener('click',function(){
   if(!window.__driverModuleStarted)show('The driver sign-in service has not loaded. Check your internet connection, refresh the page, and try again.');
@@ -31,8 +31,8 @@ window.__driverModuleStarted=true;
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import {firebaseConfig} from './firebase-config.js';
-import {supabaseConfig} from './supabase-config.js';
+import {firebaseConfig} from './firebase-config.js?v=20261216-2';
+import {supabaseConfig} from './supabase-config.js?v=20261216-2';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);let roster=[],driverProfile=null,driverNotificationsUnsubscribe=null;const selectedStudents=new Set();let activeTrip=null;
 function msg(id,t){$(id).textContent=t}
@@ -152,4 +152,4 @@ $('search').oninput=renderStudents;
 async function savePickup(s,status){try{const name=s.name||s.fullName||s.studentName||s.id;const data={studentId:s.id,studentName:name,status,driverUid:auth.currentUser.uid,...driverSnapshot(),vehicle:(driverProfile?.vehicle||'')||driverProfile?.vehicle||'',route:(driverProfile?.route||''),trip:$('trip').value.trim(),createdAt:serverTimestamp()};await addDoc(collection(db,'pickup_records'),data);await notifyParentMovement({id:s.id,name},status);await eventRecord('student-'+status,{studentId:s.id,studentName:name});if(status==='picked'||status==='dropped')window.dispatchEvent(new CustomEvent('student-movement:gps',{detail:{action:status,studentId:s.id,studentName:name}}));msg('studentMsg',name+': '+(status==='picked'?'picked up ✓':status==='absent'?'marked absent ✗':'safely dropped ↓')+' — saved.');await loadRecent()}catch(e){msg('studentMsg','Save failed: '+e.message)}}
 async function loadRecent(){try{const q=query(collection(db,'movement_history'),where('driverUid','==',auth.currentUser.uid),where('schoolId','==',driverProfile.schoolId),limit(50));const snap=await getDocs(q);const rows=snap.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,8);$('recent').innerHTML='';rows.forEach(x=>{const p=document.createElement('p');p.textContent=(x.type||'Activity')+' • '+(x.studentName||x.route||'')+' • '+(x.createdAt?.toDate().toLocaleString()||'just now');$('recent').append(p)});if(!rows.length)$('recent').textContent='No movement recorded yet.'}catch(e){$('recent').textContent=e.message}}
 </script>
-<script type="module" src="./gps.js"></script></body></html>
+<script type="module" src="./gps.js?v=20261216-2"></script></body></html>
