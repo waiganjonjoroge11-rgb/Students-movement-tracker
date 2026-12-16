@@ -172,25 +172,41 @@ $('driverNotificationForm').onsubmit=async e=>{
 };
 async function deleteSchoolStudent(student){
   const name=student.name||student.fullName||student.id;
-  if(!confirm('Permanently delete '+name+' and the school movement, attendance and pickup records linked to this student? This cannot be undone.'))return;
+  if(!profile?.schoolId||student.schoolId!==profile.schoolId){
+    status('studentMsg','Deletion blocked: this student is not registered under your school account. Refresh the list and try again.');
+    return;
+  }
+  if(!confirm('Permanently delete '+name+' from this school? Linked attendance, pickup and movement records will also be removed. This cannot be undone.'))return;
+  const rowButton=[...document.querySelectorAll('#students button')].find(b=>b.textContent==='Delete'&&b.closest('tr')?.textContent.includes(name));
+  if(rowButton)rowButton.disabled=true;
+  status('studentMsg','Deleting student…');
   try{
-    status('studentMsg','Deleting student and linked records…');
-    const refs=new Map();
+    // Delete the primary student record first. This avoids a large collection scan
+    // preventing deletion when the school has accumulated many activity records.
+    const studentRef=doc(db,'Students',student.id);
+    const current=await getDoc(studentRef);
+    if(!current.exists())throw new Error('This student record no longer exists. Refresh the student list.');
+    if(current.data().schoolId!==profile.schoolId)throw new Error('This student belongs to a different school.');
+    await deleteDoc(studentRef);
+    status('studentMsg','Student removed. Cleaning linked activity records…');
+    let removed=1;
     for(const collectionName of ['attendance','pickup_records','movement_history','movements']){
       const col=collection(db,collectionName);
-      const schoolRecords=await getDocs(query(col,where('schoolId','==',profile.schoolId)));
-      for(const d of schoolRecords.docs){
-        const data=d.data();
-        if(data.studentId===student.id||(Array.isArray(data.studentIds)&&data.studentIds.includes(student.id)))refs.set(d.ref.path,d.ref);
+      const snap=await getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentId','==',student.id)));
+      for(let i=0;i<snap.docs.length;i+=450){
+        const batch=writeBatch(db);
+        snap.docs.slice(i,i+450).forEach(d=>batch.delete(d.ref));
+        await batch.commit();
+        removed+=Math.min(450,snap.docs.length-i);
       }
     }
-    const studentRefs=[doc(db,'Students',student.id),doc(db,'students',student.id)];
-    for(const ref of studentRefs){const snap=await getDoc(ref);if(snap.exists()&&snap.data().schoolId===profile.schoolId)refs.set(ref.path,ref)}
-    const all=[...refs.values()];
-    for(let i=0;i<all.length;i+=450){const batch=writeBatch(db);all.slice(i,i+450).forEach(ref=>batch.delete(ref));await batch.commit()}
-    status('studentMsg','Student and '+Math.max(0,all.length-1)+' linked records deleted.');
-    await refresh();await loadSchoolMovement();
-  }catch(err){status('studentMsg','Student deletion failed: '+err.message)}
+    status('studentMsg',name+' deleted successfully. '+Math.max(0,removed-1)+' linked activity record(s) removed.');
+    await refresh();
+    await loadSchoolMovement();
+  }catch(err){
+    status('studentMsg','Student deletion error: '+(err?.code?err.code+' — ':'')+(err?.message||String(err))+' If the student disappeared from the list, the main record was deleted and some older activity records may remain.');
+    await refresh().catch(()=>{});
+  }finally{if(rowButton)rowButton.disabled=false}
 }
 async function deleteSchoolAccount(person,role){
   const name=person.name||person.email||person.id;
