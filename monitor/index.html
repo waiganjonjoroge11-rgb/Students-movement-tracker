@@ -15,7 +15,8 @@
 <section class="panel"><h2>Registered students</h2><p class="muted">Review the student register. Deleting a student also removes that student’s linked attendance and movement records.</p><div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th>Route / school</th><th>Parent contact</th><th>Action</th></tr></thead><tbody id="studentRows"></tbody></table></div></section>
 <section class="panel"><h2>Student pickup register</h2><div class="scroll"><table><thead><tr><th>Student</th><th>Status</th><th>Driver</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="pickups"></tbody></table></div></section>
 <section class="panel"><h2>Driver attendance</h2><div class="scroll"><table><thead><tr><th>Driver</th><th>Action</th><th>Vehicle</th><th>Route</th><th>Date / time</th></tr></thead><tbody id="attendance"></tbody></table></div></section>
-<section class="panel"><h2>Automatic movement history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Student</th><th>Driver</th><th>Route</th><th>Location</th><th>Date / time</th><th>Action</th></tr></thead><tbody id="history"></tbody></table></div></section></div></main>
+<section class="panel"><h2>Automatic movement history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Student</th><th>Driver</th><th>Route</th><th>Location</th><th>Date / time</th><th>Action</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section class="panel" id="allActivityPanel"><h2>All recorded activity</h2><p class="muted">A combined timeline of recorded school transport, account, safety and communication activity. New records refresh automatically with the administrator dashboard.</p><div class="grid"><div><label for="activityFilter">Activity type</label><select id="activityFilter"><option value="">All activity</option><option value="Pickup">Student pickups</option><option value="Attendance">Driver attendance</option><option value="GPS movement">GPS movements</option><option value="Emergency">Emergency alerts</option><option value="Parent message">Parent messages</option><option value="Parent notification">Parent notifications</option><option value="Driver notification">Driver notifications</option><option value="SMS">SMS records</option><option value="Driver photo">Driver photos</option><option value="Account">Account activity</option></select></div><div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap"><button id="refreshActivity" type="button">Refresh all activity</button><button id="exportActivity" type="button">Download activity CSV</button></div></div><div id="activityMsg" class="status" aria-live="polite">Loading activity…</div><div class="scroll"><table style="min-width:850px"><thead><tr><th>Date / time</th><th>Activity</th><th>Person / account</th><th>Details</th><th>School</th></tr></thead><tbody id="allActivityRows"></tbody></table></div></section></div></main>
 <script>
 window.__adminLoginReady = false;
 window.addEventListener('error', function(e) {
@@ -60,7 +61,7 @@ try {
 // Firestore is loaded only after the independent authentication controls are active.
 const firestoreModule=await import(firebaseCdn + "firebase-firestore.js");
 const {getFirestore,collection,getDocs,query,orderBy,limit,doc,getDoc,addDoc,serverTimestamp,deleteDoc,writeBatch,where,setDoc,updateDoc}=firestoreModule;
-const db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=initializeAuth(driverApp,{persistence:browserLocalPersistence});let datasets={},filtered={},refreshTimer=null,liveTimer=null,liveLocations=[],adminSchoolId=null,superAdmin=false;const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
+const db=getFirestore(app),driverApp=initializeApp(firebaseConfig,'driver-account-creator'),driverAuth=initializeAuth(driverApp,{persistence:browserLocalPersistence});let datasets={},filtered={},refreshTimer=null,liveTimer=null,liveLocations=[],allActivity=[],adminSchoolId=null,superAdmin=false;const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};$('reportDay').value=today();$('reportMonth').value=today().slice(0,7);$('reportPeriod').onchange=()=>{$('dayWrap').classList.toggle('hidden',$('reportPeriod').value!=='daily');$('monthWrap').classList.toggle('hidden',$('reportPeriod').value!=='monthly')};$('applyReport').onclick=applyReport;
 function explainAuthError(e){const code=e?.code||'';if(code==='auth/invalid-credential'||code==='auth/wrong-password'||code==='auth/user-not-found')return 'Email or password is incorrect. Check both fields, or use Forgot password? to reset the password.';if(code==='auth/invalid-email')return 'Enter a valid email address.';if(code==='auth/too-many-requests')return 'Too many sign-in attempts. Wait a while, then try again or reset your password.';if(code==='auth/network-request-failed')return 'Network connection failed. Check your internet connection and try again.';if(code==='auth/user-disabled')return 'This administrator account is disabled. Contact the project owner.';return (code?code+': ':'')+(e?.message||'Sign-in failed.')}
 
 $('logout').onclick=()=>signOut(auth);
@@ -131,7 +132,66 @@ async function removeStudent(s){if(adminSchoolId&&s.schoolId!==adminSchoolId){$(
 async function removeMovement(x){if(!confirm('Delete this movement history record?'))return;try{await deleteDoc(doc(db,'movement_history',x.id));$('dataMsg').textContent='Movement record deleted.';await refresh()}catch(e){$('dataMsg').textContent='Could not delete movement: '+e.message}}
 $('studentForm').onsubmit=async e=>{e.preventDefault();const name=$('studentName').value.trim();if(!name)return;$('studentMsg').textContent='Saving student…';try{await addDoc(collection(db,'Students'),{name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),...(adminSchoolId?{schoolId:adminSchoolId}:{}),active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser?.uid||''});$('studentForm').reset();$('studentMsg').textContent=name+' added successfully.';await refresh()}catch(error){$('studentMsg').textContent='Could not add student: '+error.message}};
 async function readAdminCollection(name,sortField,max){try{const base=collection(db,name);if(sortField){try{return await getDocs(query(base,orderBy(sortField,'desc'),limit(max)))}catch(sortedError){console.warn('Sorted read failed for '+name+'; retrying without sort:',sortedError)}}return await getDocs(max?query(base,limit(max)):base)}catch(error){return {docs:[],__error:error}}}
-async function refresh(){const studentRead=adminSchoolId?getDocs(query(collection(db,'Students'),where('schoolId','==',adminSchoolId))):readAdminCollection('Students',null,0);const [s,p,a,m]=await Promise.all([studentRead,readAdminCollection('pickup_records','createdAt',300),readAdminCollection('attendance','createdAt',300),readAdminCollection('movement_history','createdAt',500)]);const failures=[];for(const [label,result] of [['students',s],['pickup records',p],['attendance',a],['movement history',m]])if(result.__error)failures.push(label+': '+(result.__error.code||result.__error.message));datasets={students:s.docs.map(d=>({id:d.id,...d.data()})),pickups:p.docs.map(d=>({id:d.id,...d.data()})),attendance:a.docs.map(d=>({id:d.id,...d.data()})),movement:m.docs.map(d=>({id:d.id,...d.data()}))};$('studentsCount').textContent=s.__error?'Unavailable':datasets.students.length;$('pickupCount').textContent=p.__error?'Unavailable':datasets.pickups.length;$('attendanceCount').textContent=a.__error?'Unavailable':datasets.attendance.length;$('movementCount').textContent=m.__error?'Unavailable':datasets.movement.length;renderStudents();fillParentStudents();applyReport();await refreshParents();$('dataMsg').textContent=failures.length?'Some records could not be read — '+failures.join(' · '):'Latest records refreshed. Delete controls are shown in each registered record row.'}
+
+function activityDate(x){const v=x.createdAt||x.recordedAt||x.sentAt||x.timestamp||x.date;if(v?.toDate)return v.toDate();if(v){const d=new Date(v);if(!Number.isNaN(d.getTime()))return d}return null}
+function activityText(x){return String(x.message||x.details||x.caption||x.subject||x.title||x.action||x.status||x.type||x.event||'Activity recorded')}
+function activityPerson(x){return String(x.driverName||x.parentName||x.senderName||x.name||x.email||x.driverEmail||x.parentEmail||x.driverUid||x.parentUid||x.sentByName||x.sentBy||x.createdBy||'Not recorded')}
+function activitySchool(x){return String(x.schoolName||x.school||x.schoolId||'—')}
+async function refreshAllActivity(){
+ const sources=[
+  ['Pickup','pickup_records'],['Attendance','attendance'],['GPS movement','movement_history'],
+  ['Emergency','emergency_alerts'],['Parent message','parent_messages'],['Parent notification','parent_notifications'],
+  ['Driver notification','school_driver_notifications'],['SMS','parent_sms_logs'],['Driver photo','driver_school_photos'],['Account','users']
+ ];
+ const results=await Promise.all(sources.map(async ([kind,name])=>{
+  let snap;
+  if(adminSchoolId){try{snap=await getDocs(query(collection(db,name),where('schoolId','==',adminSchoolId),limit(300)))}catch(e){return {kind,name,error:e}}}
+  else {snap=await readAdminCollection(name,'createdAt',300);if(snap.__error)return {kind,name,error:snap.__error}}
+  return {kind,name,docs:snap.docs};
+ }));
+ allActivity=[];
+ const failures=[];
+ for(const result of results){
+  if(result.error){failures.push(result.name+': '+(result.error.code||result.error.message));continue}
+  for(const d of result.docs){
+   const x=d.data()||{};
+   const when=activityDate(x);
+   let kind=result.kind;
+   if(kind==='GPS movement'&&x.type&&x.type!=='vehicle-location')continue;
+   allActivity.push({id:d.id,kind,when,person:activityPerson(x),details:activityText(x),school:activitySchool(x),raw:x,collection:result.name});
+  }
+ }
+ allActivity.sort((a,b)=>(b.when?.getTime?.()||0)-(a.when?.getTime?.()||0));
+ renderAllActivity();
+ $('activityMsg').textContent=allActivity.length+' recorded event(s) loaded'+(failures.length?' · Some sources unavailable: '+failures.join(' · '):' · Showing up to 300 recent records per source.');
+}
+function renderAllActivity(){
+ const body=$('allActivityRows');body.replaceChildren();
+ const selected=$('activityFilter').value;
+ const rows=allActivity.filter(x=>!selected||x.kind===selected);
+ for(const x of rows.slice(0,1500)){
+  const tr=document.createElement('tr');
+  const date=document.createElement('td');date.textContent=x.when?x.when.toLocaleString():'Time not recorded';tr.append(date);
+  const kind=document.createElement('td');kind.textContent=x.kind;tr.append(kind);
+  const person=document.createElement('td');person.textContent=x.person;tr.append(person);
+  const details=document.createElement('td');details.textContent=x.details;tr.append(details);
+  const school=document.createElement('td');school.textContent=x.school;tr.append(school);
+  body.append(tr);
+ }
+ if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=5;td.textContent='No activity found for this filter.';tr.append(td);body.append(tr)}
+}
+function exportAllActivity(){
+ const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const rows=[['Date / time','Activity','Person / account','Details','School','Source'],...allActivity.map(x=>[x.when?x.when.toISOString():'',x.kind,x.person,x.details,x.school,x.collection])];
+ const csv=rows.map(r=>r.map(quote).join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='student-movement-all-activity.csv';a.click();URL.revokeObjectURL(url);
+}
+$('activityFilter').onchange=renderAllActivity;
+$('refreshActivity').onclick=refreshAllActivity;
+$('exportActivity').onclick=exportAllActivity;
+
+async function refresh(){const studentRead=adminSchoolId?getDocs(query(collection(db,'Students'),where('schoolId','==',adminSchoolId))):readAdminCollection('Students',null,0);const [s,p,a,m]=await Promise.all([studentRead,readAdminCollection('pickup_records','createdAt',300),readAdminCollection('attendance','createdAt',300),readAdminCollection('movement_history','createdAt',500)]);const failures=[];for(const [label,result] of [['students',s],['pickup records',p],['attendance',a],['movement history',m]])if(result.__error)failures.push(label+': '+(result.__error.code||result.__error.message));datasets={students:s.docs.map(d=>({id:d.id,...d.data()})),pickups:p.docs.map(d=>({id:d.id,...d.data()})),attendance:a.docs.map(d=>({id:d.id,...d.data()})),movement:m.docs.map(d=>({id:d.id,...d.data()}))};$('studentsCount').textContent=s.__error?'Unavailable':datasets.students.length;$('pickupCount').textContent=p.__error?'Unavailable':datasets.pickups.length;$('attendanceCount').textContent=a.__error?'Unavailable':datasets.attendance.length;$('movementCount').textContent=m.__error?'Unavailable':datasets.movement.length;renderStudents();fillParentStudents();applyReport();await refreshParents();await refreshAllActivity();$('dataMsg').textContent=failures.length?'Some records could not be read — '+failures.join(' · '):'Latest records refreshed. Delete controls are shown in each registered record row.'}
 $('refresh').onclick=refresh;$('refreshParents').onclick=refreshParents;
 let adminMap=null,adminRouteLayers=null;
 function adminPointTime(x){const v=x.recordedAt||x.createdAt;if(!v)return null;const d=v.toDate?v.toDate():new Date(v);return Number.isNaN(d.getTime())?null:d}
