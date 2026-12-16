@@ -215,7 +215,7 @@ function openStudentEditor(student){
  $('editStudentClass').value=student.className||student.class||'';
  $('editStudentRoute').value=student.route||'';
  $('editStudentParentContact').value=student.parentContact||student.parentPhone||'';
- $('editStudentDriver').value=student.driverUid||student.assignedDriverUid||'';
+ const driverSelect=$('editStudentDriver');driverSelect.innerHTML='<option value="">No assigned driver</option>';drivers.forEach(d=>{const option=document.createElement('option');option.value=d.id;option.textContent=d.name||d.email||d.id;driverSelect.append(option)});driverSelect.value=student.driverUid||student.assignedDriverUid||'';
  $('editStudentPhoto').value='';
  const preview=$('editStudentPhotoPreview');if(student.photoURL){preview.src=student.photoURL;preview.hidden=false}else{preview.removeAttribute('src');preview.hidden=true}
  status('studentEditMsg','');
