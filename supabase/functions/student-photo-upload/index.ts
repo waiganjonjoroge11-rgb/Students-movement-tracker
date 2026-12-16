@@ -23,6 +23,17 @@ Deno.serve(async (req) => {
     });
     const uid = String(payload.sub || "");
     if (!uid) return json({ error: "Invalid Firebase user." }, 401);
+    const firebaseToken = match[1];
+    const profileResponse = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}`, {
+      headers: { Authorization: `Bearer ${firebaseToken}` },
+    });
+    if (!profileResponse.ok) return json({ error: "Could not verify the school management profile." }, 403);
+    const userProfile = await profileResponse.json();
+    const role = userProfile.fields?.role?.stringValue || "";
+    const schoolId = userProfile.fields?.schoolId?.stringValue || "";
+    if (role !== "school_management" || !schoolId) return json({ error: "Only an active school management account can upload student photos." }, 403);
+    const requestedSchoolId = req.headers.get("x-school-id") || "";
+    if (requestedSchoolId !== schoolId) return json({ error: "Student photo upload is limited to your assigned school." }, 403);
 
     const studentId = (req.headers.get("x-student-id") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 128);
     if (!studentId) return json({ error: "A valid student record ID is required." }, 400);
