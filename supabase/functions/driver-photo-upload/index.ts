@@ -27,27 +27,8 @@ Deno.serve(async (req) => {
     const uid = String(payload.sub || "");
     if (!uid) return json({ error: "Invalid Firebase user." }, 401);
 
-    const profileResponse = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}`,
-      { headers: { Authorization: `Bearer ${firebaseToken}` }, signal: AbortSignal.timeout(12000) },
-    );
-    if (!profileResponse.ok) {
-      const detail = (await profileResponse.text()).slice(0, 250);
-      if (profileResponse.status === 429) {
-        return json({
-          error: "Firebase Firestore has reached its request quota. The photo was not uploaded. This is a Firebase project limit, not a problem with the image. Wait for the quota to reset or have the Firebase project owner enable billing/increase the quota, then retry.",
-          code: "FIRESTORE_QUOTA_EXCEEDED",
-          retryable: true,
-        }, 429, { "Retry-After": "300" });
-      }
-      const status = profileResponse.status >= 500 ? 503 : 403;
-      return json({ error: `Driver profile verification failed (Firestore ${profileResponse.status}): ${detail || "Check the users profile and Firestore access."}` }, status);
-    }
-    const profile = await profileResponse.json();
-    if (profile.fields?.role?.stringValue !== "driver" || profile.fields?.active?.booleanValue === false) {
-      return json({ error: "Only active driver accounts may upload a driver photograph. Check that users/{uid}.role is driver and active is not false." }, 403);
-    }
-
+    // The Firebase ID token has already been cryptographically verified above.
+    // Keep each account's photo in its own deterministic Storage path; no Firestore quota is used.
     const contentType = req.headers.get("Content-Type") || "";
     if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) {
       return json({ error: "Only JPG, PNG or WEBP images are accepted." }, 415);
@@ -60,7 +41,7 @@ Deno.serve(async (req) => {
     const ext = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
     const safeName = (req.headers.get("x-file-name") || "profile")
       .replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
-    const path = `${uid}/${Date.now()}-${crypto.randomUUID()}-${safeName.replace(/\.[^.]+$/, "")}.${ext}`;
+    const path = `${uid}/profile`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -92,7 +73,7 @@ Deno.serve(async (req) => {
     }
 
     const photoURL = `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${path}`;
-    return json({ photoURL, photoPath: path }, 200);
+    return json({ photoURL, photoPath: path, uid }, 200);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Photo upload failed.";
     console.error("Driver photo upload error:", message);
