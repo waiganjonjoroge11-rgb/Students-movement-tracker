@@ -171,42 +171,45 @@ $('driverNotificationForm').onsubmit=async e=>{
  finally{button.disabled=false}
 };
 async function deleteSchoolStudent(student){
-  const name=student.name||student.fullName||student.id;
-  if(!profile?.schoolId||student.schoolId!==profile.schoolId){
-    status('studentMsg','Deletion blocked: this student is not registered under your school account. Refresh the list and try again.');
-    return;
-  }
-  if(!confirm('Permanently delete '+name+' from this school? Linked attendance, pickup and movement records will also be removed. This cannot be undone.'))return;
-  const rowButton=[...document.querySelectorAll('#students button')].find(b=>b.textContent==='Delete'&&b.closest('tr')?.textContent.includes(name));
-  if(rowButton)rowButton.disabled=true;
-  status('studentMsg','Deleting student…');
-  try{
-    // Delete the primary student record first. This avoids a large collection scan
-    // preventing deletion when the school has accumulated many activity records.
-    const studentRef=doc(db,'Students',student.id);
-    const current=await getDoc(studentRef);
-    if(!current.exists())throw new Error('This student record no longer exists. Refresh the student list.');
-    if(current.data().schoolId!==profile.schoolId)throw new Error('This student belongs to a different school.');
-    await deleteDoc(studentRef);
-    status('studentMsg','Student removed. Cleaning linked activity records…');
-    let removed=1;
-    for(const collectionName of ['attendance','pickup_records','movement_history','movements']){
-      const col=collection(db,collectionName);
-      const snap=await getDocs(query(col,where('schoolId','==',profile.schoolId),where('studentId','==',student.id)));
-      for(let i=0;i<snap.docs.length;i+=450){
-        const batch=writeBatch(db);
-        snap.docs.slice(i,i+450).forEach(d=>batch.delete(d.ref));
-        await batch.commit();
-        removed+=Math.min(450,snap.docs.length-i);
-      }
+ const name=student.name||student.fullName||student.id;
+ if(!profile?.schoolId||student.schoolId!==profile.schoolId){
+  status('studentMsg','Deletion blocked: this student is not registered under your school account. Refresh the list and try again.');
+  return;
+ }
+ if(!confirm('Permanently delete '+name+' from this school? This removes the student record. Linked history cleanup will be attempted separately.'))return;
+ const tr=[...document.querySelectorAll('#students tr')].find(row=>row.dataset.studentId===student.id);
+ const buttons=tr?[...tr.querySelectorAll('button')]:[];
+ buttons.forEach(b=>b.disabled=true);
+ status('studentMsg','Verifying student ownership and deleting '+name+'…');
+ try{
+  const studentRef=doc(db,'Students',student.id);
+  const current=await getDoc(studentRef);
+  if(!current.exists())throw new Error('This student record no longer exists. Refresh the student list.');
+  if(current.data().schoolId!==profile.schoolId)throw new Error('This student belongs to a different school.');
+  await deleteDoc(studentRef);
+  // The student is deleted first. Clean up linked records independently so a
+  // missing optional composite index cannot make the delete appear to fail.
+  const cleanup=[];
+  for(const collectionName of ['attendance','pickup_records','movement_history','movements']){
+   try{
+    const snap=await getDocs(query(collection(db,collectionName),where('schoolId','==',profile.schoolId),where('studentId','==',student.id)));
+    for(let i=0;i<snap.docs.length;i+=450){
+     const batch=writeBatch(db);
+     snap.docs.slice(i,i+450).forEach(d=>batch.delete(d.ref));
+     await batch.commit();
     }
-    status('studentMsg',name+' deleted successfully. '+Math.max(0,removed-1)+' linked activity record(s) removed.');
-    await refresh();
-    await loadSchoolMovement();
-  }catch(err){
-    status('studentMsg','Student deletion error: '+(err?.code?err.code+' — ':'')+(err?.message||String(err))+' If the student disappeared from the list, the main record was deleted and some older activity records may remain.');
-    await refresh().catch(()=>{});
-  }finally{if(rowButton)rowButton.disabled=false}
+   }catch(cleanupError){
+    cleanup.push(collectionName+': '+(cleanupError.code||cleanupError.message||'cleanup unavailable'));
+   }
+  }
+  await refresh();
+  if(cleanup.length)status('studentMsg',name+' was deleted successfully. Some old activity history could not be cleaned automatically: '+cleanup.join('; '));
+  else status('studentMsg',name+' deleted successfully. Linked activity records were also cleaned where present.');
+  try{await loadSchoolMovement()}catch(e){console.warn('Movement refresh after student deletion:',e)}
+ }catch(err){
+  status('studentMsg','Student deletion failed: '+(err?.code?err.code+' — ':'')+(err?.message||String(err)));
+  await refresh().catch(()=>{});
+ }finally{buttons.forEach(b=>b.disabled=false)}
 }
 async function deleteSchoolAccount(person,role){
   const name=person.name||person.email||person.id;
@@ -221,7 +224,7 @@ async function deleteSchoolAccount(person,role){
   }catch(err){status(messageId,'Could not delete '+role+': '+(err.message||'Unknown error'))}
 }
 
-async function refresh(){const sid=profile.schoolId;const [ss,ds,ps]=await Promise.all([getDocs(query(collection(db,'Students'),where('schoolId','==',sid))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','driver'))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','parent')))]);students=ss.docs.map(d=>({id:d.id,...d.data()}));drivers=ds.docs.map(d=>({id:d.id,...d.data()}));parents=ps.docs.map(d=>({id:d.id,...d.data()}));const driverSelect=$('assignedDriver'),previous=driverSelect.value;driverSelect.innerHTML='<option value="">Assign driver (optional)</option>';drivers.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name||d.email;driverSelect.append(o)});if(previous)driverSelect.value=previous;const sb=$('students');sb.innerHTML='';for(const s of students){const tr=document.createElement('tr');const photoCell=document.createElement('td');if(s.photoURL){const img=document.createElement('img');img.src=s.photoURL;img.alt=(s.name||'Student')+' photo';img.loading='lazy';img.style.cssText='width:56px;height:56px;object-fit:cover;border-radius:8px';photoCell.append(img)}else photoCell.textContent='No photo';tr.append(photoCell);const d=drivers.find(x=>x.id===(s.driverUid||s.assignedDriverUid));for(const v of [s.name||s.fullName,s.className,s.route,s.parentContact,d?.name]){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const action=document.createElement('td');const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.style.cssText='width:auto;margin:0 5px 5px 0;background:#145b91';edit.onclick=()=>openStudentEditor(s);const del=document.createElement('button');del.type='button';del.textContent='Delete';del.style.cssText='width:auto;background:#a52828';del.onclick=()=>deleteSchoolStudent(s);action.append(edit,del);tr.append(action);sb.append(tr)}const dbod=$('drivers');dbod.innerHTML='';drivers.forEach(d=>{const tr=document.createElement('tr');for(const v of [d.name,d.email,d.phone||d.phoneNumber,d.vehicle||d.driverVehicle,d.staffNumber||d.staffNo,d.licenceNumber||d.licenseNumber||d.licence||'—',d.licenceExpiry||d.licenseExpiry||'—',d.active===false?'Disabled':'Active']){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const td=document.createElement('td'),edit=document.createElement('button'),del=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.style.cssText='width:auto;margin-right:6px;background:#145b91';edit.onclick=()=>openDriverEditor(d);del.type='button';del.textContent='Delete';del.style.cssText='width:auto;background:#a52828';del.onclick=()=>deleteSchoolAccount(d,'driver');td.append(edit,del);tr.append(td);dbod.append(tr)});const notificationDriver=$('notificationDriver');if(notificationDriver){const selected=notificationDriver.value;notificationDriver.innerHTML='<option value="">Choose a driver</option><option value="__all__">All drivers in this school</option>';drivers.filter(d=>d.active!==false).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=(d.name||d.email||d.id)+' · '+(d.vehicle||'No vehicle');notificationDriver.append(o)});if(selected)notificationDriver.value=selected;}const pb=$('parents');pb.innerHTML='';parents.forEach(p=>{const child=students.find(s=>(p.studentIds||[]).includes(s.id));row(pb,[p.name,p.email,p.phone,child?.name],{label:'Delete',onClick:()=>deleteSchoolAccount(p,'parent')})});populateParentNotificationTargets();const sel=$('parentStudent');sel.innerHTML='<option value="">Choose child</option>';students.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.id;sel.append(o)})}
+async function refresh(){const sid=profile.schoolId;const [ss,ds,ps]=await Promise.all([getDocs(query(collection(db,'Students'),where('schoolId','==',sid))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','driver'))),getDocs(query(collection(db,'users'),where('schoolId','==',sid),where('role','==','parent')))]);students=ss.docs.map(d=>({id:d.id,...d.data()}));drivers=ds.docs.map(d=>({id:d.id,...d.data()}));parents=ps.docs.map(d=>({id:d.id,...d.data()}));const driverSelect=$('assignedDriver'),previous=driverSelect.value;driverSelect.innerHTML='<option value="">Assign driver (optional)</option>';drivers.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name||d.email;driverSelect.append(o)});if(previous)driverSelect.value=previous;const sb=$('students');sb.innerHTML='';for(const s of students){const tr=document.createElement('tr');const photoCell=document.createElement('td');if(s.photoURL){const img=document.createElement('img');img.src=s.photoURL;img.alt=(s.name||'Student')+' photo';img.loading='lazy';img.style.cssText='width:56px;height:56px;object-fit:cover;border-radius:8px';photoCell.append(img)}else photoCell.textContent='No photo';tr.append(photoCell);const d=drivers.find(x=>x.id===(s.driverUid||s.assignedDriverUid));for(const v of [s.name||s.fullName,s.className,s.route,s.parentContact,d?.name]){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}tr.dataset.studentId=s.id;const action=document.createElement('td');action.style.cssText='min-width:150px;white-space:nowrap;display:table-cell';const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.setAttribute('aria-label','Edit '+(s.name||s.fullName||'student'));edit.style.cssText='display:inline-block!important;visibility:visible!important;opacity:1!important;width:auto!important;min-width:64px;padding:9px 12px;margin:0 6px 6px 0;background:#145b91;color:#fff;border:0;border-radius:6px;font-weight:700';edit.onclick=()=>openStudentEditor(s);const del=document.createElement('button');del.type='button';del.textContent='Delete';del.setAttribute('aria-label','Delete '+(s.name||s.fullName||'student'));del.style.cssText='display:inline-block!important;visibility:visible!important;opacity:1!important;width:auto!important;min-width:70px;padding:9px 12px;background:#a52828;color:#fff;border:0;border-radius:6px;font-weight:700';del.onclick=()=>deleteSchoolStudent(s);action.append(edit,del);tr.append(action);sb.append(tr)}const dbod=$('drivers');dbod.innerHTML='';drivers.forEach(d=>{const tr=document.createElement('tr');for(const v of [d.name,d.email,d.phone||d.phoneNumber,d.vehicle||d.driverVehicle,d.staffNumber||d.staffNo,d.licenceNumber||d.licenseNumber||d.licence||'—',d.licenceExpiry||d.licenseExpiry||'—',d.active===false?'Disabled':'Active']){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const td=document.createElement('td'),edit=document.createElement('button'),del=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.style.cssText='width:auto;margin-right:6px;background:#145b91';edit.onclick=()=>openDriverEditor(d);del.type='button';del.textContent='Delete';del.style.cssText='width:auto;background:#a52828';del.onclick=()=>deleteSchoolAccount(d,'driver');td.append(edit,del);tr.append(td);dbod.append(tr)});const notificationDriver=$('notificationDriver');if(notificationDriver){const selected=notificationDriver.value;notificationDriver.innerHTML='<option value="">Choose a driver</option><option value="__all__">All drivers in this school</option>';drivers.filter(d=>d.active!==false).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=(d.name||d.email||d.id)+' · '+(d.vehicle||'No vehicle');notificationDriver.append(o)});if(selected)notificationDriver.value=selected;}const pb=$('parents');pb.innerHTML='';parents.forEach(p=>{const child=students.find(s=>(p.studentIds||[]).includes(s.id));row(pb,[p.name,p.email,p.phone,child?.name],{label:'Delete',onClick:()=>deleteSchoolAccount(p,'parent')})});populateParentNotificationTargets();const sel=$('parentStudent');sel.innerHTML='<option value="">Choose child</option>';students.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.id;sel.append(o)})}
 let editingSchoolStudent=null;
 function openStudentEditor(student){
  if(!profile||student.schoolId!==profile.schoolId){status('studentEditMsg','You can only edit students registered to your own school.');return}
