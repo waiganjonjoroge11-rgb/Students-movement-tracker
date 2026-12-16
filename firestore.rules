@@ -128,7 +128,7 @@ service cloud.firestore {
           || (request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds
             && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
             && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == mySchoolId()));
-      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isParent() && resource.data.parentUid == request.auth.uid);
       allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
         || (isParent() && resource.data.parentUid == request.auth.uid);
@@ -145,7 +145,7 @@ service cloud.firestore {
         && request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds
         && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
         && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == profile().schoolId;
-      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isParent() && resource.data.parentUid == request.auth.uid);
       allow update: if isSchoolManager()
         && resource.data.schoolId == mySchoolId()
@@ -156,7 +156,7 @@ service cloud.firestore {
     }
     match /parent_sms_logs/{logId} {
       // SMS logs are written only by the trusted Cloud Function (Admin SDK).
-      allow read: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data);
       allow create, update, delete: if false;
     }
     match /school_driver_notifications/{notificationId} {
@@ -169,7 +169,7 @@ service cloud.firestore {
         && request.resource.data.sentBy == request.auth.uid
         && request.resource.data.title is string
         && request.resource.data.message is string;
-      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.schoolId == profile().schoolId
           && resource.data.driverUid == request.auth.uid);
       allow update: if isDriver()
@@ -189,7 +189,7 @@ service cloud.firestore {
         && request.resource.data.photoURL is string
         && request.resource.data.photoPath is string
         && request.resource.data.caption is string;
-      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.schoolId == profile().schoolId
           && resource.data.driverUid == request.auth.uid);
       allow update: if false;
