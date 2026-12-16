@@ -257,12 +257,11 @@ $('parentEditForm').onsubmit=async e=>{
  if(selected.some(id=>!students.some(st=>st.id===id))) {status('parentEditMsg','A selected child does not belong to this school.');return}
  b.disabled=true;status('parentEditMsg','Saving parent details and child links…');
  try{
-  await updateDoc(doc(db,'users',p.id),{name:$('editParentName').value.trim(),phone:$('editParentPhone').value.trim(),studentIds:selected,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
   const previous=p.studentIds||[];
+  const conflict=selected.map(id=>students.find(x=>x.id===id)).find(st=>st&&(st.parentUid||'')&&st.parentUid!==p.id);
+  if(conflict)throw new Error((conflict.name||'This child')+' is already linked to another parent account. Unlink it there first.');
+  await updateDoc(doc(db,'users',p.id),{name:$('editParentName').value.trim(),phone:$('editParentPhone').value.trim(),studentIds:selected,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
   for(const id of selected){
-   const st=students.find(x=>x.id===id);
-   const currentOwner=st.parentUid||'';
-   if(currentOwner&&currentOwner!==p.id)throw new Error((st.name||'This child')+' is already linked to another parent account. Unlink it there first.');
    await updateDoc(doc(db,'Students',id),{parentUid:p.id,parentEmail:p.email||'',parentName:$('editParentName').value.trim(),parentContact:$('editParentPhone').value.trim()});
   }
   for(const id of previous.filter(id=>!selected.includes(id))){
