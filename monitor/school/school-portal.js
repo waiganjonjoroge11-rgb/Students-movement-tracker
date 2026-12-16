@@ -22,10 +22,18 @@ async function uploadStudentPhoto(studentId,file){
  if(file.size>5*1024*1024)throw new Error('Student photo must be 5 MB or smaller.');
  if(!supabaseConfig.url||!supabaseConfig.publishableKey)throw new Error('Supabase photo service is not configured.');
  const token=await auth.currentUser.getIdToken(true);
- const response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-student-id':studentId,'x-school-id':profile.schoolId},body:file});
- const result=await response.json().catch(()=>({}));
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),60000);
+ let response,result;
+ try{
+  response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-student-id':studentId,'x-school-id':profile.schoolId},body:file,signal:controller.signal});
+  result=await response.json().catch(()=>({}));
+ }catch(error){
+  if(error.name==='AbortError')throw new Error('Photo upload timed out after 60 seconds. Your student record is saved; choose the photo again and retry.');
+  throw new Error('Photo upload network error: '+(error.message||error)+'. Your student record is saved; retry the photo.');
+ }finally{clearTimeout(timer)}
  if(!response.ok||!result.photoURL)throw new Error(result.error||'Student photo upload failed (HTTP '+response.status+').');
- return result.photoURL;
+ return result;
 }
 
 function row(body,values,action){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}if(action){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.background='#a52828';b.style.width='auto';b.onclick=action.onClick;td.append(b);tr.append(td)}body.append(tr)}
