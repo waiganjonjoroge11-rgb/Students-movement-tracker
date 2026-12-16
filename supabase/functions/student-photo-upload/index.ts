@@ -31,7 +31,8 @@ Deno.serve(async (req) => {
     const userProfile = await profileResponse.json();
     const role = userProfile.fields?.role?.stringValue || "";
     const schoolId = userProfile.fields?.schoolId?.stringValue || "";
-    if (role !== "school_management" || !schoolId) return json({ error: "Only an active school management account can upload student photos." }, 403);
+    const active = userProfile.fields?.active?.booleanValue !== false;
+    if (role !== "school_management" || !schoolId || !active) return json({ error: "Only an active school management account can upload student photos." }, 403);
     const requestedSchoolId = req.headers.get("x-school-id") || "";
     if (requestedSchoolId !== schoolId) return json({ error: "Student photo upload is limited to your assigned school." }, 403);
 
@@ -45,7 +46,7 @@ Deno.serve(async (req) => {
     if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
       return json({ error: "Image must be between 1 byte and 5 MB." }, 413);
     }
-    const path = `school-students/${uid}/${studentId}/profile`;
+    const path = `school-students/${schoolId}/${studentId}/profile`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
