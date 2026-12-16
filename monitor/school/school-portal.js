@@ -32,6 +32,7 @@ async function uploadStudentPhoto(studentId,file){
   if(error.name==='AbortError')throw new Error('Photo upload timed out after 60 seconds. Your student record is saved; choose the photo again and retry.');
   throw new Error('Photo upload network error: '+(error.message||error)+'. Your student record is saved; retry the photo.');
  }finally{clearTimeout(timer)}
+ if(response.status===429||result.code==='FIRESTORE_QUOTA_EXCEEDED')throw new Error(result.error||'Firebase Firestore quota is exhausted. The photo was not uploaded. Student details may already be saved; retry the photo after the quota resets or the Firebase project owner enables billing.');
  if(!response.ok||!result.photoURL)throw new Error(result.error||'Student photo upload failed (HTTP '+response.status+').');
  return result;
 }
