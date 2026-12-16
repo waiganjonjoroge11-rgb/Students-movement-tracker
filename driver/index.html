@@ -14,7 +14,20 @@
 <section class="panel" id="gpsTrackingPanel"><h2>📍 Live vehicle GPS tracking</h2><p class="muted">GPS starts automatically when a student is picked up and records the vehicle location for each student still on the trip. Keep this page open and allow location access.</p><div id="gpsStatus" class="status" role="status" aria-live="polite">GPS is waiting for a student pickup.</div><div class="trip-tools"><button id="gpsStart" type="button" disabled>Resume GPS</button><button id="gpsStop" type="button" class="no" disabled>Pause GPS</button></div><div id="driverGpsMap" style="height:300px;width:100%;border-radius:10px;background:#eaf1f8" aria-label="Live vehicle GPS map"></div><p class="muted small">If GPS stops, check that Location is turned on and this app is allowed precise location access. Browser tracking may pause when Android locks the screen; continuous locked-screen tracking requires the installed Android app with its background location service enabled.</p></section>
 <section class="panel"><h2>Student pickup register</h2><p class="muted">Choose ✓ when picked up, ✗ if absent, or ↓ when safely dropped at the destination. Each change is saved with the time and driver account.</p><div class="grid"><input id="search" placeholder="Search student name or ID"><input id="trip" placeholder="Trip / destination (optional)"></div><div class="trip-tools"><strong id="tripCount">0 / 53 students selected</strong><button id="selectVisible" type="button">Select visible (up to 53)</button><button id="clearSelection" type="button">Clear selection</button><button id="startTrip" type="button" class="yes">Start trip & record selected students</button><button id="endTrip" type="button" class="no" disabled>End trip</button></div><p class="muted small">Select the students travelling together. A trip can contain up to 53 students. Starting the trip records each selected student as picked up under one trip reference.</p><div id="students"><p class="muted">Loading students…</p></div><div id="studentMsg" class="status"></div></section>
 <section class="panel"><h2>Recent activity</h2><div id="recent" class="muted">No activity loaded.</div></section></div></main>
+<script>
+(function(){
+ const status=document.getElementById('loginMsg'),button=document.getElementById('signin');
+ function show(message){if(status)status.textContent=message}
+ window.addEventListener('error',function(event){show('Driver app loading error: '+(event.message||'A script failed to load')+'. Refresh the page. If this continues, send this message to support.');});
+ window.addEventListener('unhandledrejection',function(event){const reason=event.reason;show('Driver app error: '+(reason&&reason.message?reason.message:String(reason||'Unknown error')));});
+ if(button)button.addEventListener('click',function(){
+  if(!window.__driverModuleStarted)show('The driver sign-in service has not loaded. Check your internet connection, refresh the page, and try again.');
+ });
+ window.__driverModuleStarted=false;
+})();
+</script>
 <script type="module">
+window.__driverModuleStarted=true;
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
