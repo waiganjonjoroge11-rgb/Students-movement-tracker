@@ -1,6 +1,7 @@
 import * as appSdk from 'firebase/app';
 import * as authSdk from 'firebase/auth';
 import * as firestoreSdk from 'firebase/firestore';
+import * as functionsSdk from 'firebase/functions';
 import {firebaseConfig} from '../firebase-config.js';
 import {supabaseConfig} from '../../driver/supabase-config.js';
 async function startSchoolPortal(){
@@ -161,8 +162,8 @@ $('parentSmsForm').onsubmit=async e=>{
  if(withoutPhone.length){status('parentSmsStatus',withoutPhone.length+' selected parent(s) have no registered phone number. Add phone numbers to their profiles before sending.');return}
  button.disabled=true;status('parentSmsStatus','Submitting SMS to '+recipients.length+' parent(s)…');
  try{
-  const sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');
-  const send=sdk.httpsCallable(sdk.getFunctions(app),'sendSchoolParentSms');
+  
+  const send=functionsSdk.httpsCallable(functionsSdk.getFunctions(app),'sendSchoolParentSms');
   const result=await send({parentUids:recipients.map(p=>p.id),message});
   const data=result.data||{};
   $('parentSmsTitle').value='';$('parentSmsMessage').value='';
@@ -283,7 +284,7 @@ async function deleteSchoolAccount(person,role){
   const messageId=role==='driver'?'driverMsg':'parentMsg';
   status(messageId,'Deleting '+role+' account…');
   try{
-    if(!deleteSchoolUser){const sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');deleteSchoolUser=sdk.httpsCallable(sdk.getFunctions(app),'permanentlyDeleteSchoolUser');}
+    if(!deleteSchoolUser){deleteSchoolUser=functionsSdk.httpsCallable(functionsSdk.getFunctions(app),'permanentlyDeleteSchoolUser');}
     await deleteSchoolUser({uid:person.id});
     status(messageId,'The '+role+' account and login have been permanently deleted.');
     await refresh();await loadSchoolMovement();
