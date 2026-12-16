@@ -38,7 +38,7 @@ function status(id,msg){$(id).textContent=msg}
 
 async function uploadStudentPhoto(studentId,file){
  if(!file)return '';
- if(!/^image\\/(jpeg|png|webp)$/.test(file.type))throw new Error('Use a JPG, PNG or WEBP image.');
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error('Use a JPG, PNG or WEBP image.');
  if(file.size>5*1024*1024)throw new Error('Student photo must be 5 MB or smaller.');
  if(!supabaseConfig.url||!supabaseConfig.publishableKey)throw new Error('Supabase photo service is not configured.');
  const token=await auth.currentUser?.getIdToken?.(true);
@@ -136,12 +136,13 @@ $('studentForm').onsubmit=async e=>{
  try{
   const studentRef=doc(collection(db,'Students'));
   const data={name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),schoolId:profile.schoolId,assignedDriverUid:$('assignedDriver').value||'',driverUid:$('assignedDriver').value||'',active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid,photoURL:''};
-  await setDoc(studentRef,data);
   if(file){
-   status('studentMsg','Student registered. Uploading student photo…');
-   try{const photoURL=await uploadStudentPhoto(studentRef.id,file);await updateDoc(studentRef,{photoURL,photoPath:'school-students/'+auth.currentUser.uid+'/'+studentRef.id+'/profile'});}
-   catch(photoError){status('studentMsg','Student was registered, but the photo could not be uploaded: '+photoError.message);$('studentForm').reset();await refresh();return}
+   status('studentMsg','Uploading student photo securely…');
+   const photoURL=await uploadStudentPhoto(studentRef.id,file);
+   data.photoURL=photoURL;
+   data.photoPath='school-students/'+profile.schoolId+'/'+studentRef.id+'/profile';
   }
+  await setDoc(studentRef,data);
   $('studentForm').reset();status('studentMsg','Student added to '+profile.schoolName+(file?' with photo.':'.'));await refresh();
  }catch(err){status('studentMsg','Could not add student: '+err.message)}
  finally{button.disabled=false}
