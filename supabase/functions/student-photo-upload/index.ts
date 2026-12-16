@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "https://deno.land/x/jose@v5.9.6/index.ts";
 
 const PROJECT_ID = "student-movement-tracker";
+const FIREBASE_API_KEY = "AIzaSyDY1k8XnAEocRbO47oh_m60EA90lVqhews";
 const BUCKET = "driver-photos";
 const JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const cors = {
@@ -14,28 +15,41 @@ const cors = {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  let stage = "authentication";
   try {
     const match = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
-    if (!match) return json({ error: "A signed-in school management session is required." }, 401);
-    const { payload } = await jwtVerify(match[1], JWKS, {
+    if (!match) return json({ error: "Please sign in again before uploading a student photo." }, 401);
+    const token = match[1];
+    const { payload } = await jwtVerify(token, JWKS, {
       issuer: `https://securetoken.google.com/${PROJECT_ID}`,
       audience: PROJECT_ID,
     });
     const uid = String(payload.sub || "");
     if (!uid) return json({ error: "Invalid Firebase user." }, 401);
-    const firebaseToken = match[1];
-    const profileResponse = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}`, {
-      headers: { Authorization: `Bearer ${firebaseToken}` },
+
+    stage = "school account verification";
+    const profileUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}?key=${FIREBASE_API_KEY}`;
+    const profileResponse = await fetch(profileUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(12000),
     });
-    if (!profileResponse.ok) return json({ error: "Could not verify the school management profile." }, 403);
+    if (!profileResponse.ok) {
+      const detail = (await profileResponse.text()).slice(0, 250);
+      return json({ error: `Could not verify your school account (Firestore HTTP ${profileResponse.status}). ${detail}` }, 403);
+    }
     const userProfile = await profileResponse.json();
     const role = userProfile.fields?.role?.stringValue || "";
     const schoolId = userProfile.fields?.schoolId?.stringValue || "";
     const active = userProfile.fields?.active?.booleanValue !== false;
-    if (role !== "school_management" || !schoolId || !active) return json({ error: "Only an active school management account can upload student photos." }, 403);
+    if (role !== "school_management" || !schoolId || !active) {
+      return json({ error: "Only an active school management account can upload student photos." }, 403);
+    }
     const requestedSchoolId = req.headers.get("x-school-id") || "";
-    if (requestedSchoolId !== schoolId) return json({ error: "Student photo upload is limited to your assigned school." }, 403);
+    if (requestedSchoolId !== schoolId) {
+      return json({ error: "Student photo upload is limited to your assigned school." }, 403);
+    }
 
+    stage = "image validation";
     const studentId = (req.headers.get("x-student-id") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 128);
     if (!studentId) return json({ error: "A valid student record ID is required." }, 400);
     const contentType = req.headers.get("Content-Type") || "";
@@ -46,7 +60,9 @@ Deno.serve(async (req) => {
     if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
       return json({ error: "Image must be between 1 byte and 5 MB." }, 413);
     }
-    const path = `school-students/${schoolId}/${studentId}/profile`;
+
+    stage = "Storage upload";
+    const path = `school-students/${schoolId.replace(/[^a-zA-Z0-9_-]/g, "_")}/${studentId}/profile`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -56,24 +72,40 @@ Deno.serve(async (req) => {
         serviceKey = secretKeys.default || secretKeys.service_role || serviceKey;
       } catch { console.error("SUPABASE_SECRET_KEYS is not valid JSON."); }
     }
-    if (!supabaseUrl || !serviceKey) return json({ error: "Supabase Storage credentials are missing from Edge Function secrets." }, 500);
+    if (!supabaseUrl || !serviceKey) {
+      return json({ error: "Supabase Storage credentials are missing from Edge Function secrets." }, 500);
+    }
     const upload = await fetch(`${supabaseUrl}/storage/v1/object/${BUCKET}/${path}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": contentType, "x-upsert": "true" },
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        "Content-Type": contentType,
+        "x-upsert": "true",
+      },
       body: bytes,
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(25000),
     });
     if (!upload.ok) {
-      const detail = (await upload.text()).slice(0, 400);
+      const detail = (await upload.text()).slice(0, 350);
       return json({ error: `Storage rejected the student photo (HTTP ${upload.status}): ${detail}` }, 502);
     }
-    return json({ photoURL: `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${path}`, photoPath: path, uid }, 200);
+    return json({
+      photoURL: `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${path}`,
+      photoPath: path,
+      uid,
+    }, 200);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Student photo upload failed.";
-    return json({ error: message }, 401);
+    console.error(`Student photo upload failed during ${stage}:`, message);
+    const timeout = message.toLowerCase().includes("timed out") || message.toLowerCase().includes("timeout");
+    return json({ error: `Student photo upload failed during ${stage}: ${message}` }, timeout ? 504 : 500);
   }
 });
 
 function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { ...cors, "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...cors, "Content-Type": "application/json" },
+  });
 }
