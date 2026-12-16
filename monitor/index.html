@@ -96,7 +96,7 @@ async function refreshDrivers(){try{
   if(schoolName!==lastSchool){const group=document.createElement('tr'),label=document.createElement('td');label.colSpan=10;label.textContent=schoolName;label.style.cssText='font-weight:700;background:#eaf2f9;color:#102f4e';group.append(label);body.append(group);lastSchool=schoolName;}
   const tr=document.createElement('tr'),photoCell=document.createElement('td');
   {const img=document.createElement('img');img.src=x.photoURL||supabaseConfig.url+'/storage/v1/object/public/driver-photos/'+id+'/profile';img.alt=(x.name||'Driver')+' photograph';img.loading='lazy';img.style.cssText='width:64px;height:64px;object-fit:cover;border-radius:50%;background:#edf4fa;display:block;margin-bottom:6px';img.onerror=()=>{img.removeAttribute('src');img.alt='Photo unavailable'};photoCell.append(img)}
-  else{const missing=document.createElement('div');missing.textContent='No photo yet';photoCell.append(missing)}
+
   const picker=document.createElement('input');picker.type='file';picker.accept='image/*';picker.setAttribute('aria-label','Upload or replace '+(x.name||'driver')+' photo');picker.style.cssText='width:150px;font-size:12px;padding:5px;margin-top:5px';
   picker.onchange=async()=>{const file=picker.files[0];if(!file)return;picker.disabled=true;$('driverMsg').textContent='Uploading photo for '+(x.name||x.email||'driver')+'…';try{await uploadDriverPhoto(id,file);$('driverMsg').textContent='Driver photograph updated for '+(x.name||x.email||'driver')+'.';await refreshDrivers()}catch(err){$('driverMsg').textContent='Photo upload failed: '+err.message}finally{picker.disabled=false;picker.value=''}};
   photoCell.append(picker);tr.append(photoCell);
