@@ -246,18 +246,53 @@ $('cancelStudentEdit').onclick=()=>{$('studentEditForm').reset();$('studentEditP
 $('studentEditForm').onsubmit=async e=>{
  e.preventDefault();const b=$('studentEditForm').querySelector('button[type="submit"]');
  if(!editingSchoolStudent||editingSchoolStudent.schoolId!==profile?.schoolId){status('studentEditMsg','Student school ownership could not be verified. Refresh and try again.');return}
- const st=editingSchoolStudent,file=$('editStudentPhoto').files?.[0];b.disabled=true;status('studentEditMsg',file?'Uploading new student photo…':'Saving student changes…');
+ const st=editingSchoolStudent,file=$('editStudentPhoto').files?.[0];b.disabled=true;
  try{
   const changes={name:$('editStudentName').value.trim(),className:$('editStudentClass').value.trim(),route:$('editStudentRoute').value.trim(),parentContact:$('editStudentParentContact').value.trim(),driverUid:$('editStudentDriver').value||'',assignedDriverUid:$('editStudentDriver').value||'',updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid};
   if(!changes.name)throw new Error('Student name is required.');
-  if(file){changes.photoURL=await uploadStudentPhoto(st.id,file);changes.photoPath='school-students/'+profile.schoolId+'/'+st.id+'/profile'}
+  status('studentEditMsg','Saving student details…');
   await updateDoc(doc(db,'Students',st.id),changes);
-  status('studentEditMsg','Student details saved successfully.');
+  if(file){
+   status('studentEditMsg','Student details saved. Uploading photo…');
+   const uploaded=await uploadStudentPhoto(st.id,file);
+   await updateDoc(doc(db,'Students',st.id),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath||('school-students/'+profile.schoolId+'/'+st.id+'/profile'),photoUploadedAt:serverTimestamp()});
+  }
+  status('studentEditMsg','Student details saved successfully'+(file?' with photo.':'.'));
   $('studentEditPanel').hidden=true;editingSchoolStudent=null;$('studentEditForm').reset();await refresh();
- }catch(err){status('studentEditMsg','Could not save student changes: '+(err.message||err))}
+ }catch(err){status('studentEditMsg',(file?'Student details may already be saved. ':'')+'Could not finish photo update: '+(err.message||err))}
  finally{b.disabled=false}
 };
-$('studentForm').onsubmit=async e=>{e.preventDefault();const name=$('studentName').value.trim();const file=$('studentPhoto').files[0];const button=$('studentForm').querySelector('button[type=submit]');if(!name)return;button.disabled=true;status('studentMsg',file?'Uploading student photo securely…':'Registering student…');try{const studentRef=doc(collection(db,'Students'));const data={name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),schoolId:profile.schoolId,assignedDriverUid:$('assignedDriver').value||'',driverUid:$('assignedDriver').value||'',active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid,photoURL:''};if(file){const photoURL=await uploadStudentPhoto(studentRef.id,file);data.photoURL=photoURL;data.photoPath='school-students/'+profile.schoolId+'/'+studentRef.id+'/profile';}await setDoc(studentRef,data);$('studentForm').reset();const preview=$('studentPhotoPreview');if(preview){preview.hidden=true;preview.removeAttribute('src');}status('studentMsg','Student added to '+profile.schoolName+(file?' with photo.':'.'));await refresh()}catch(err){status('studentMsg','Could not add student: '+err.message)}finally{button.disabled=false}};
+$('studentForm').onsubmit=async e=>{
+ e.preventDefault();
+ const form=$('studentForm'),name=$('studentName').value.trim(),file=$('studentPhoto').files?.[0],button=form.querySelector('button[type=submit]');
+ if(!name)return;button.disabled=true;
+ try{
+  let studentRef;
+  if(form.dataset.pendingStudentId){
+   studentRef=doc(db,'Students',form.dataset.pendingStudentId);
+   if(!file)throw new Error('Student details are already saved. Choose the photo again and tap Add student to retry.');
+   status('studentMsg','Student already saved. Retrying photo upload…');
+  }else{
+   studentRef=doc(collection(db,'Students'));
+   const data={name,className:$('studentClass').value.trim(),route:$('studentRoute').value.trim(),parentContact:$('parentContact').value.trim(),schoolId:profile.schoolId,assignedDriverUid:$('assignedDriver').value||'',driverUid:$('assignedDriver').value||'',active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid,photoURL:''};
+   status('studentMsg','Saving student record first…');
+   await setDoc(studentRef,data);
+   form.dataset.pendingStudentId=studentRef.id;
+  }
+  if(file){
+   status('studentMsg','Student record saved. Uploading photo…');
+   const uploaded=await uploadStudentPhoto(studentRef.id,file);
+   await updateDoc(doc(db,'Students',studentRef.id),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath||('school-students/'+profile.schoolId+'/'+studentRef.id+'/profile'),photoUploadedAt:serverTimestamp()});
+  }
+  delete form.dataset.pendingStudentId;form.reset();
+  const preview=$('studentPhotoPreview');if(preview){preview.hidden=true;preview.removeAttribute('src')}
+  status('studentMsg','Student added to '+profile.schoolName+(file?' with photo.':'.'));
+  await refresh();
+ }catch(err){
+  status('studentMsg',err.message||String(err));
+  try{await refresh()}catch(refreshError){console.warn('Student refresh failed:',refreshError)}
+ }finally{button.disabled=false}
+};
 let editingSchoolDriver=null;
 function openDriverEditor(driver){
   if(!profile||driver.schoolId!==profile.schoolId){status('driverEditMsg','You can only edit drivers registered to your own school.');return}
