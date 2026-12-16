@@ -182,6 +182,21 @@ service cloud.firestore {
         || (isDriver() && resource.data.schoolId == profile().schoolId
           && resource.data.driverUid == request.auth.uid);
     }
+    match /driver_school_photos/{photoId} {
+      allow create: if isDriver()
+        && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.photoURL is string
+        && request.resource.data.photoPath is string
+        && request.resource.data.caption is string;
+      allow read: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+      allow update: if false;
+      allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+    }
     match /emergency_alerts/{alertId} {
       allow create: if isDriver()
         && request.resource.data.driverUid == request.auth.uid
