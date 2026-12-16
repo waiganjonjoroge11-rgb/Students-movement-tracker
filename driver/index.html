@@ -16,16 +16,70 @@
 <section class="panel"><h2>Recent activity</h2><div id="recent" class="muted">No activity loaded.</div></section></div></main>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {firebaseConfig} from './firebase-config.js';
 import {supabaseConfig} from './supabase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);let roster=[],driverProfile=null,driverNotificationsUnsubscribe=null;const selectedStudents=new Set();let activeTrip=null;
 function msg(id,t){$(id).textContent=t}
-$('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);msg('loginMsg','Signed in.')}catch(e){msg('loginMsg',e.message)}};
-$('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,async user=>{if(user){try{const profile=await getDoc(doc(db,'users',user.uid));const role=profile.exists()?profile.data().role:null;if(!['driver','admin'].includes(role)){msg('loginMsg','This account is not assigned a driver role. Ask the administrator to assign role: driver.');await signOut(auth);return}driverProfile={uid:user.uid,...profile.data()};renderDriverProfile();}catch(e){msg('loginMsg','Could not verify your account role: '+e.message);await signOut(auth);return}}$('login').classList.toggle('hidden',!!user);$('app').classList.toggle('hidden',!user);$('logout').classList.toggle('hidden',!user);if(user){startDriverNotifications();await loadStudents();await loadRecent()}else if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}});
+function driverLoginError(error){
+ const code=error?.code||'';
+ const messages={
+  'auth/invalid-credential':'The email or password is incorrect. Check the driver account details and try again.',
+  'auth/invalid-login-credentials':'The email or password is incorrect. Check the driver account details and try again.',
+  'auth/user-not-found':'No driver login exists for this email. Ask School Management to create or confirm your driver account.',
+  'auth/wrong-password':'Incorrect password. Check it and try again.',
+  'auth/invalid-email':'Enter a valid email address.',
+  'auth/user-disabled':'This driver account is disabled. Contact School Management.',
+  'auth/network-request-failed':'Could not reach Firebase. Check your internet connection and try again.',
+  'auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.',
+  'auth/operation-not-allowed':'Email/password sign-in is not enabled in Firebase Authentication. The administrator must enable it.',
+  'permission-denied':'Firebase denied access to the driver profile. Ask the administrator to check the driver account permissions.'
+ };
+ return messages[code]||('Sign-in failed: '+(error?.message||'Unknown error')+(code?' ('+code+')':''));
+}
+$('signin').onclick=async()=>{
+ const button=$('signin'),email=$('email').value.trim().toLowerCase(),password=$('password').value;
+ if(!email){msg('loginMsg','Enter your driver email address.');$('email').focus();return}
+ if(!password){msg('loginMsg','Enter your password.');$('password').focus();return}
+ if(navigator.onLine===false){msg('loginMsg','Your device is offline. Turn on mobile data or Wi-Fi and try again.');return}
+ button.disabled=true;msg('loginMsg','Connecting securely to your driver account…');
+ try{
+  await setPersistence(auth,browserLocalPersistence);
+  await signInWithEmailAndPassword(auth,email,password);
+  msg('loginMsg','Password accepted. Verifying your driver profile…');
+ }catch(error){msg('loginMsg',driverLoginError(error));button.disabled=false}
+};
+$('password').addEventListener('keydown',event=>{if(event.key==='Enter')$('signin').click()});
+$('email').addEventListener('keydown',event=>{if(event.key==='Enter')$('signin').click()});
+$('logout').onclick=async()=>{try{await signOut(auth)}catch(error){msg('loginMsg','Sign out failed: '+error.message)}};
+onAuthStateChanged(auth,async user=>{
+ $('signin').disabled=!!user;
+ if(!user){
+  driverProfile=null;$('login').classList.remove('hidden');$('app').classList.add('hidden');$('logout').classList.add('hidden');
+  if(driverNotificationsUnsubscribe){driverNotificationsUnsubscribe();driverNotificationsUnsubscribe=null}
+  return;
+ }
+ $('login').classList.add('hidden');$('app').classList.add('hidden');$('logout').classList.add('hidden');msg('loginMsg','Checking driver account permissions…');
+ try{
+  const profileSnap=await getDoc(doc(db,'users',user.uid));
+  if(!profileSnap.exists()){await signOut(auth);msg('loginMsg','Your Firebase login exists, but no driver profile was found. Ask School Management to register this email as a driver.');return}
+  const profileData=profileSnap.data(),role=String(profileData.role||'').trim().toLowerCase();
+  if(!['driver','admin'].includes(role)){await signOut(auth);msg('loginMsg','This account is not assigned the driver role. Ask the administrator to set role to driver.');return}
+  if(profileData.active===false){await signOut(auth);msg('loginMsg','This driver account is inactive. Contact School Management to reactivate it.');return}
+  driverProfile={uid:user.uid,...profileData,role};
+  renderDriverProfile();
+  $('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');msg('loginMsg','');
+  if(role==='driver'&&!driverProfile.schoolId)msg('studentMsg','Your driver login is valid, but no school is assigned yet. Ask School Management to assign your school.');
+  startDriverNotifications();
+  await loadStudents();await loadRecent();
+ }catch(error){
+  try{await signOut(auth)}catch(_){}
+  $('login').classList.remove('hidden');$('app').classList.add('hidden');$('logout').classList.add('hidden');
+  msg('loginMsg','Could not verify your driver profile. '+driverLoginError(error));
+ }
+});
 const seenDriverNotifications=new Set();
 let driverAlarmContext=null,driverAlarmTimer=null,driverAlarmEnabled=false;
 function stopDriverAlarm(){if(driverAlarmTimer){clearInterval(driverAlarmTimer);driverAlarmTimer=null}}
