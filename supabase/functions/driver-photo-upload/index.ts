@@ -33,7 +33,15 @@ Deno.serve(async (req) => {
     );
     if (!profileResponse.ok) {
       const detail = (await profileResponse.text()).slice(0, 250);
-      return json({ error: `Driver profile verification failed (Firestore ${profileResponse.status}): ${detail || "Check the users profile and Firestore access."}` }, 403);
+      if (profileResponse.status === 429) {
+        return json({
+          error: "Firebase Firestore has reached its request quota. The photo was not uploaded. This is a Firebase project limit, not a problem with the image. Wait for the quota to reset or have the Firebase project owner enable billing/increase the quota, then retry.",
+          code: "FIRESTORE_QUOTA_EXCEEDED",
+          retryable: true,
+        }, 429, { "Retry-After": "300" });
+      }
+      const status = profileResponse.status >= 500 ? 503 : 403;
+      return json({ error: `Driver profile verification failed (Firestore ${profileResponse.status}): ${detail || "Check the users profile and Firestore access."}` }, status);
     }
     const profile = await profileResponse.json();
     if (profile.fields?.role?.stringValue !== "driver" || profile.fields?.active?.booleanValue === false) {
@@ -93,9 +101,9 @@ Deno.serve(async (req) => {
   }
 });
 
-function json(data: unknown, status = 200) {
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...cors, "Content-Type": "application/json" },
+    headers: { ...cors, ...extraHeaders, "Content-Type": "application/json" },
   });
 }
