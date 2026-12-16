@@ -14,7 +14,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   let stage = "Firebase token verification";
   try {
-    const match = (req.headers.get("Authorization") || "").match(/^Bearer\\s+(.+)$/i);
+    const match = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return json({ error: "Please sign in again before uploading a student photo." }, 401);
     const token = match[1];
 
