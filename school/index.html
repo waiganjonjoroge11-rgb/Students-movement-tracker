@@ -5,7 +5,7 @@
 </style></head><body>
 <header><div><strong>Student Movement Tracker</strong><div>School Management Portal</div></div><button id="logout" style="width:auto" hidden>Sign out</button></header>
 <main>
-<section id="login" class="panel"><h2>School management sign in</h2><p class="muted">Sign in with the school account registered by the central administrator.</p><div class="grid"><input id="email" type="email" placeholder="School email"><input id="password" type="password" placeholder="Password"></div><p><button id="signin">Sign in</button></p><div id="loginMsg" class="status"></div></section>
+<section id="login" class="panel"><h2>School management sign in</h2><p class="muted">Sign in with the school account registered by the central administrator.</p><div class="grid"><input id="email" type="email" placeholder="School email"><input id="password" type="password" placeholder="Password"></div><p><button id="signin">Sign in</button></p><div id="loginMsg" class="status" aria-live="polite"></div><p><button id="retrySchoolProfile" type="button" hidden style="background:#526579">Retry loading school account</button></p></section>
 <section id="app" hidden>
 <div class="panel"><h2 id="schoolTitle">Your school</h2><p class="muted">All records created here belong to this school. Other schools cannot access them.</p><span class="tag" id="schoolId"></span></div>
 <div class="panel" id="emergencyPanel" style="border:2px solid #b42318;background:#fff8f7">
@@ -24,12 +24,13 @@
 <div class="panel"><h2>Drivers in this school</h2><p class="muted">Driver contact and profile details are visible only to this school.</p><div class="scroll"><table><thead><tr><th>Photo</th><th>Name</th><th>Email</th><th>Phone</th><th>Staff number</th><th>Vehicle</th><th>Licence</th><th>Status</th></tr></thead><tbody id="drivers"></tbody></table></div></div>
 <div class="panel"><h2>Parents in this school</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Linked child</th></tr></thead><tbody id="parents"></tbody></table></div></div>
 </section></main>
+<script>window.__schoolModuleStarted=false;window.__schoolBootTimer=setTimeout(()=>{if(!window.__schoolModuleStarted){const m=document.getElementById("loginMsg");if(m)m.textContent="The Firebase sign-in library is taking too long to load. Check your internet connection, then reload this page."; }},15000);</script>
 <script type="module">
+window.__schoolModuleStarted=true;clearTimeout(window.__schoolBootTimer);
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,deleteDoc,serverTimestamp,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import {firebaseConfig} from '../monitor/firebase-config.js';
-import {supabaseConfig} from '../driver/supabase-config.js';
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
 let profile=null,students=[],drivers=[],parents=[];
@@ -40,6 +41,7 @@ async function uploadStudentPhoto(studentId,file){
  if(!file)return null;
  if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error('Use a JPG, PNG or WEBP image.');
  if(file.size>5*1024*1024)throw new Error('Student photo must be 5 MB or smaller.');
+ const {supabaseConfig}=await import('../driver/supabase-config.js');
  if(!supabaseConfig.url||!supabaseConfig.publishableKey)throw new Error('Supabase photo service is not configured.');
  const user=auth.currentUser;
  if(!user)throw new Error('Your school sign-in has expired. Sign in again.');
@@ -63,9 +65,63 @@ async function uploadStudentPhoto(studentId,file){
  return result;
 }
 function row(body,values){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}body.append(tr)}
-$('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);status('loginMsg','Signed in.')}catch(e){status('loginMsg',e.message)}};
+$('signin').onclick=async()=>{
+ const button=$('signin'),email=$('email').value.trim(),password=$('password').value;
+ if(!email||!password){status('loginMsg','Enter your school email and password.');return}
+ button.disabled=true;status('loginMsg','Connecting securely to Firebase…');
+ try{
+  await Promise.race([
+   signInWithEmailAndPassword(auth,email,password),
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Firebase sign-in is taking too long. Check your internet connection and try again. If you are already signed in, use Retry loading school account.')),25000))
+  ]);
+  status('loginMsg','Credentials accepted. Loading your school account…');
+ }catch(e){
+  const messages={
+   'auth/invalid-credential':'The email or password is incorrect. Check the school account details.',
+   'auth/user-not-found':'No Firebase login exists for this email. Ask the central administrator to register the school account.',
+   'auth/wrong-password':'Incorrect password. Check it and try again.',
+   'auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.',
+   'auth/network-request-failed':'Could not reach Firebase. Check your internet connection and try again.'
+  };
+  status('loginMsg',messages[e.code]||e.message||'Sign-in failed. Please try again.');
+ }finally{button.disabled=false}
+};
+$('retrySchoolProfile').onclick=async()=>{if(auth.currentUser){$('retrySchoolProfile').disabled=true;try{await loadSchoolProfile(auth.currentUser)}finally{$('retrySchoolProfile').disabled=false}}};
 $('logout').onclick=()=>{if(emergencyUnsubscribe){emergencyUnsubscribe();emergencyUnsubscribe=null}if(parentMessagesUnsubscribe){parentMessagesUnsubscribe();parentMessagesUnsubscribe=null}if(driverPhotosUnsubscribe){driverPhotosUnsubscribe();driverPhotosUnsubscribe=null}return signOut(auth)};
-onAuthStateChanged(auth,async user=>{if(!user){$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;return}try{const snap=await getDoc(doc(db,'users',user.uid));if(!snap.exists()||snap.data().role!=='school_management'||snap.data().active===false||!snap.data().schoolId)throw new Error('This account is not an active school-management account.');profile={uid:user.uid,...snap.data()};$('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;await refresh();watchEmergencyAlerts();watchParentMessages();watchDriverPhotos()}catch(e){status('loginMsg',e.message);await signOut(auth)}});
+async function loadSchoolProfile(user){
+ $('retrySchoolProfile').hidden=true;
+ status('loginMsg','Signed in. Checking your school account…');
+ let snap;
+ try{
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++){
+   try{snap=await getDoc(doc(db,'users',user.uid));lastError=null;break}
+   catch(e){lastError=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1200*(attempt+1)))}
+  }
+  if(lastError)throw lastError;
+ }catch(e){
+  $('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;
+  $('retrySchoolProfile').hidden=false;
+  status('loginMsg','You are signed in, but Firebase could not load your school profile ('+(e.code||e.message)+'). Your account has not been signed out. Tap Retry loading school account when the connection or Firestore quota recovers.');
+  return;
+ }
+ if(!snap.exists()||snap.data().role!=='school_management'||snap.data().active===false||!snap.data().schoolId){
+  status('loginMsg','This Firebase login is not linked to an active School Management account. Ask the central administrator to check the account role, active status and school ID.');
+  $('retrySchoolProfile').hidden=true;
+  await signOut(auth);return;
+ }
+ profile={uid:user.uid,...snap.data()};
+ $('schoolTitle').textContent=profile.schoolName||'Your school';
+ $('schoolId').textContent='School ID: '+profile.schoolId;
+ $('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;
+ try{await refresh()}catch(e){status('studentMsg','Signed in. Some school records could not load yet: '+(e.code||e.message)+'. Refresh the page after Firestore is available.')}
+ watchEmergencyAlerts();watchParentMessages();watchDriverPhotos();
+ status('loginMsg','');
+}
+onAuthStateChanged(auth,user=>{
+ if(!user){profile=null;$('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;$('retrySchoolProfile').hidden=true;return}
+ loadSchoolProfile(user).catch(e=>{status('loginMsg','School account startup error: '+(e.message||e));$('retrySchoolProfile').hidden=false});
+});
 
 
 function watchDriverPhotos(){if(driverPhotosUnsubscribe)driverPhotosUnsubscribe();const q=query(collection(db,'driver_school_photos'),where('schoolId','==',profile.schoolId));driverPhotosUnsubscribe=onSnapshot(q,snap=>{const photos=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));$('driverPhotoCount').textContent=photos.length+' received';const box=$('schoolDriverPhotos');box.replaceChildren();if(!photos.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='No photos received from drivers yet.';box.append(empty);return}photos.slice(0,100).forEach(p=>{const card=document.createElement('article');card.style.cssText='border:1px solid #d7e4f0;border-radius:10px;padding:12px;margin:10px 0;background:#fff';const title=document.createElement('h3');title.textContent=p.driverName||'Driver photo';const meta=document.createElement('p');meta.className='muted';meta.textContent='Driver: '+(p.driverName||'Unknown')+' · '+(p.driverPhone||p.driverEmail||'No contact')+' · Vehicle: '+(p.vehicle||'Not supplied')+' · '+(p.createdAt?.toDate?.()?.toLocaleString?.()||'Just received');const img=document.createElement('img');img.src=p.photoURL||'';img.alt='Photo sent by '+(p.driverName||'driver');img.loading='lazy';img.style.cssText='display:block;max-width:100%;max-height:420px;object-fit:contain;border-radius:8px;background:#edf2f6;margin:10px 0';img.onerror=()=>{img.alt='Photo could not be loaded';img.removeAttribute('src')};const caption=document.createElement('p');caption.style.whiteSpace='pre-wrap';caption.textContent=p.caption||'No description provided.';const open=document.createElement('a');open.href=p.photoURL||'#';open.target='_blank';open.rel='noopener noreferrer';open.textContent='Open full photo';open.style.cssText='display:inline-block;margin:4px 12px 4px 0;color:#145b91;font-weight:700';card.append(title,meta,img,caption,open);const remove=document.createElement('button');remove.type='button';remove.textContent='Delete photo record';remove.style.cssText='background:#b42318;width:auto;margin-top:8px';remove.onclick=async()=>{if(!confirm('Delete this photo from the School Management photo list?'))return;remove.disabled=true;try{await deleteDoc(doc(db,'driver_school_photos',p.id));status('emergencyAlarmStatus','Driver photo record deleted.')}catch(e){remove.disabled=false;status('emergencyAlarmStatus','Could not delete photo record: '+e.message)}};card.append(remove);box.append(card)})},err=>{$('schoolDriverPhotos').textContent='Could not load driver photos: '+err.message})}
