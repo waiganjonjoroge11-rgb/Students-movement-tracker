@@ -12,6 +12,7 @@
 <section class="panel emergency-panel" aria-labelledby="emergencyTitle"><h2 id="emergencyTitle">🚨 Emergency assistance</h2><p class="muted">Use this button only for an urgent incident involving the driver, vehicle or students. School management will receive an alert with your details and GPS location when available.</p><div class="emergency-fields"><label>Emergency type<select id="emergencyType"><option value="Accident">Accident</option><option value="Medical emergency">Medical emergency</option><option value="Vehicle breakdown">Vehicle breakdown</option><option value="Student safety concern">Student safety concern</option><option value="Security threat">Security threat</option><option value="Other emergency">Other emergency</option></select></label><label>Additional details (optional)<textarea id="emergencyDetails" maxlength="500" placeholder="Briefly describe what happened or what help is needed."></textarea></label></div><p><button id="sendEmergency" type="button" class="emergency-btn">🚨 SEND EMERGENCY ALERT TO SCHOOL</button></p><div id="emergencyMsg" class="status" role="status" aria-live="polite"></div></section>
 
 <section class="panel" id="gpsTrackingPanel"><h2>📍 Live vehicle GPS tracking</h2><p class="muted">GPS starts automatically when a student is picked up and records the vehicle location for each student still on the trip. Keep this page open and allow location access.</p><div id="gpsStatus" class="status" role="status" aria-live="polite">GPS is waiting for a student pickup.</div><div class="trip-tools"><button id="gpsStart" type="button" disabled>Resume GPS</button><button id="gpsStop" type="button" class="no" disabled>Pause GPS</button></div><div id="driverGpsMap" style="height:300px;width:100%;border-radius:10px;background:#eaf1f8" aria-label="Live vehicle GPS map"></div><p class="muted small">If GPS stops, check that Location is turned on and this app is allowed precise location access. Browser tracking may pause when Android locks the screen; continuous locked-screen tracking requires the installed Android app with its background location service enabled.</p></section>
+<section class="panel" id="assignedTransportPanel"><h2>🚐 My assigned carpool / private-car service</h2><p class="muted">Only services assigned to your driver account are shown here. Use these details to confirm your vehicle, route, pickup points and travelling students.</p><div id="assignedTransportServices"><p class="muted">Loading your assigned transport services…</p></div><button id="refreshAssignedTransport" type="button">Refresh assigned services</button><div id="assignedTransportMsg" class="status" role="status" aria-live="polite"></div></section>
 <section class="panel"><h2>Student pickup register</h2><p class="muted">Choose ✓ when picked up, ✗ if absent, or ↓ when safely dropped at the destination. Each change is saved with the time and driver account.</p><div class="grid"><input id="search" placeholder="Search student name or ID"><input id="trip" placeholder="Trip / destination (optional)"></div><div class="trip-tools"><strong id="tripCount">0 / 53 students selected</strong><button id="selectVisible" type="button">Select visible (up to 53)</button><button id="clearSelection" type="button">Clear selection</button><button id="startTrip" type="button" class="yes">Start trip & record selected students</button><button id="endTrip" type="button" class="no" disabled>End trip</button></div><p class="muted small">Select the students travelling together. A trip can contain up to 53 students. Starting the trip records each selected student as picked up under one trip reference.</p><div id="students"><p class="muted">Loading students…</p></div><div id="studentMsg" class="status"></div></section>
 <section class="panel"><h2>Recent activity</h2><div id="recent" class="muted">No activity loaded.</div></section></div></main>
 <script>
@@ -86,7 +87,7 @@ onAuthStateChanged(auth,async user=>{
   $('login').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');msg('loginMsg','');
   if(role==='driver'&&!driverProfile.schoolId)msg('studentMsg','Your driver login is valid, but no school is assigned yet. Ask School Management to assign your school.');
   startDriverNotifications();
-  await loadStudents();await loadRecent();
+  await loadStudents();await loadDriverTransportServices();await loadRecent();
  }catch(error){
   try{await signOut(auth)}catch(_){}
   $('login').classList.remove('hidden');$('app').classList.add('hidden');$('logout').classList.add('hidden');
@@ -142,6 +143,57 @@ $('driverSchoolPhotoForm').onsubmit=sendSchoolPhoto;
 async function notifyParentMovement(student,status){if(!['picked','dropped'].includes(status))return;try{const token=await auth.currentUser.getIdToken();const response=await fetch('https://apjnbjctqppzjvvkjcew.supabase.co/functions/v1/send-parent-movement-notification',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'apikey':supabaseConfig.publishableKey},body:JSON.stringify({studentId:student.id,studentName:student.name,status,schoolId:driverProfile?.schoolId||'',driverName:driverProfile?.name||auth.currentUser?.displayName||'Driver'})});const result=await response.json().catch(()=>({}));if(!response.ok)console.warn('Parent notification not sent:',result.error||response.status);else console.info('Parent notification result:',result)}catch(error){console.warn('Parent notification service unavailable:',error)}}
 async function eventRecord(type,extra={}){const u=auth.currentUser;if(!u)return;await addDoc(collection(db,'movement_history'),{type,driverUid:u.uid,schoolId:driverProfile?.schoolId||'',...driverSnapshot(),vehicle:(driverProfile?.vehicle||'')||driverProfile?.vehicle||'',route:(driverProfile?.route||''),trip:$('trip').value.trim(),createdAt:serverTimestamp(),...extra})}
 async function loadStudents(){try{if(!driverProfile?.schoolId)throw new Error('This account is not assigned to a school. Ask School Management to assign it.');if(driverProfile.role==='child_minder'){const ids=Array.isArray(driverProfile.studentIds)?[...new Set(driverProfile.studentIds.filter(id=>typeof id==='string'&&id.trim()))]:[];if(!ids.length){roster=[];$('students').textContent='No children are assigned to this child minder yet. Ask School Management to assign students to your account.';renderStudents();return}const snaps=await Promise.all(ids.map(id=>getDoc(doc(db,'Students',id))));roster=snaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()})).filter(s=>s.schoolId===driverProfile.schoolId&&s.childMinderUid===auth.currentUser.uid);renderStudents();if(!roster.length)$('students').textContent='No assigned student records were found. Ask School Management to check the child minder assignments.';return}const snap=await getDocs(query(collection(db,'Students'),where('schoolId','==',driverProfile.schoolId),where('assignedDriverUid','==',auth.currentUser.uid)));roster=snap.docs.map(d=>({id:d.id,...d.data()}));renderStudents()}catch(e){$('students').textContent='Could not load students: '+e.message}}
+async function loadDriverTransportServices(){
+ const box=$('assignedTransportServices'),status=$('assignedTransportMsg');
+ if(!box)return;
+ box.replaceChildren();
+ if(!auth.currentUser||!driverProfile?.schoolId||driverProfile.role!=='driver'){
+  box.textContent='Carpool and private-car service details are available to assigned driver accounts only.';
+  if(status)status.textContent=driverProfile?.role==='child_minder'?'No driver transport services are assigned to this child minder account.':'Your driver account is not assigned to a school yet.';
+  return;
+ }
+ try{
+  const snap=await getDocs(query(collection(db,'transport_services'),
+   where('schoolId','==',driverProfile.schoolId),
+   where('driverUid','==',auth.currentUser.uid)));
+  const services=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false);
+  if(!services.length){
+   const p=document.createElement('p');p.className='muted';
+   p.textContent='No active carpool or private-car service is assigned to you yet. Ask School Management to assign your driver account to the service.';
+   box.append(p);status.textContent='No active assigned services found.';return;
+  }
+  for(const service of services){
+   const card=document.createElement('article');
+   card.style.cssText='border:1px solid #dce5ee;border-radius:12px;padding:14px;margin:10px 0;background:#fbfdff';
+   const heading=document.createElement('h3');
+   heading.textContent=(service.serviceType==='carpool'?'Carpool':'Private-car service')+' — '+(service.name||'Assigned transport');
+   card.append(heading);
+   const details=[
+    ['Route',service.route],['Vehicle',service.vehicle],['Registration',service.registration],
+    ['Passenger seats',service.seats],['Driver',service.driverName||driverProfile.name],
+    ['Driver phone',service.driverPhone||driverProfile.phone],['Pickup point',service.pickupPoint],
+    ['Drop-off point',service.dropoffPoint],['Departure time',service.departureTime],
+    ['Fee per student',service.feePerStudent!=null?'KSh '+Number(service.feePerStudent).toLocaleString():'']
+   ];
+   const grid=document.createElement('div');grid.className='grid';
+   for(const [label,value] of details){
+    if(value===undefined||value===null||String(value).trim()==='')continue;
+    const p=document.createElement('p');const strong=document.createElement('strong');
+    strong.textContent=label+': ';p.append(strong,document.createTextNode(String(value)));grid.append(p);
+   }
+   card.append(grid);
+   const studentHeading=document.createElement('h4');studentHeading.textContent='Students travelling on this service';card.append(studentHeading);
+   const students=document.createElement('p');students.textContent=Array.isArray(service.studentNames)&&service.studentNames.length?service.studentNames.join(', '):'Student list not supplied by School Management.';
+   card.append(students);
+   box.append(card);
+  }
+  status.textContent=services.length+' active assigned transport service(s) loaded.';
+ }catch(error){
+  box.textContent='Could not load your assigned transport services: '+(error.code||error.message);
+  status.textContent='Check that School Management assigned this service to your signed-in driver account.';
+ }
+}
+$('refreshAssignedTransport').onclick=loadDriverTransportServices;
 function updateTripCount(){$('tripCount').textContent=selectedStudents.size+' / 53 students selected';$('startTrip').disabled=!!activeTrip||selectedStudents.size===0||selectedStudents.size>53;$('endTrip').disabled=!activeTrip}
 $('clearSelection').onclick=()=>{selectedStudents.clear();renderStudents()};
 $('selectVisible').onclick=()=>{const term=$('search').value.toLowerCase();const visible=roster.filter(s=>(s.name||s.fullName||s.studentName||s.id).toLowerCase().includes(term)||s.id.toLowerCase().includes(term));for(const s of visible){if(selectedStudents.size>=53&&!selectedStudents.has(s.id))break;selectedStudents.add(s.id)}renderStudents()};
