@@ -27,6 +27,12 @@ jobs:
           node -e 'const fs=require("fs"); const html=fs.readFileSync("monitor/index.html","utf8"); const tag="<script type="+String.fromCharCode(34)+"module"+String.fromCharCode(34)+">"; const start=html.indexOf(tag); const end=html.indexOf("</script>",start); if(start<0||end<0) throw new Error("Administrator module script was not found"); fs.writeFileSync("/tmp/admin-module.mjs",html.slice(start+tag.length,end));'
           node --check /tmp/admin-module.mjs
 
+      - name: Validate parent portal JavaScript syntax
+        run: |
+          set -euo pipefail
+          node -e 'const fs=require("fs"); const html=fs.readFileSync("parent/index.html","utf8"); const tag="<script type="+String.fromCharCode(34)+"module"+String.fromCharCode(34)+">"; const start=html.indexOf(tag); const end=html.indexOf("</script>",start); if(start<0||end<0) throw new Error("Parent module script was not found"); fs.writeFileSync("/tmp/parent-module.mjs",html.slice(start+tag.length,end));'
+          node --check /tmp/parent-module.mjs
+
       - name: Install Firebase CLI
         run: npm install --global firebase-tools@latest
 
@@ -112,12 +118,6 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.type!=="service_account" || p.project_id!=="student-movement-tracker" || !p.private_key) throw new Error("Invalid Firebase service account for student-movement-tracker");' "$RUNNER_TEMP/firebase-service-account.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
-
-      - name: Install function dependencies and deploy 12-hour GPS cleanup
-        run: |
-          set -euo pipefail
-          npm --prefix functions install
-          firebase deploy --only functions:clearExpiredVehicleTracking --project student-movement-tracker --non-interactive
 
       - name: Deploy SMS function when Africa's Talking credentials are configured
         env:
