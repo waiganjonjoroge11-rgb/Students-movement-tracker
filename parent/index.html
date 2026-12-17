@@ -64,7 +64,7 @@ async function loadParentTransportServices(studentIds){
  const box=$('parentTransportServiceList');box.innerHTML='';
  if(!studentIds.length){box.textContent='No linked children are available.';return}
  try{
-  const groups=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('parentUids','array-contains',auth.currentUser.uid)));
+  const groups=await getDocs(query(collection(db,'transport_services'),where('parentUids','array-contains',auth.currentUser.uid)));
   const services=groups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false);
   const seen=new Set(),unique=services.filter(x=>!seen.has(x.id)&&seen.add(x.id));
   if(!unique.length){box.textContent='Your school has not assigned a carpool or private-car service to your linked children yet.';return}
