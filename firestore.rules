@@ -229,11 +229,13 @@ service cloud.firestore {
         || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
       allow update, delete: if isAdmin() || sameSchool(resource.data);
     }
+    function parentAssignedTransport(data) {
+      return isParent() && data.schoolId == profile().schoolId
+        && data.parentUids is list && request.auth.uid in data.parentUids;
+    }
     match /transport_services/{serviceId} {
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
-        || (isParent() && resource.data.schoolId == profile().schoolId
-          && resource.data.studentIds is list
-          && resource.data.studentIds.hasAny(profile().studentIds))
+        || parentAssignedTransport(resource.data)
         || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
           && (resource.data.driverUid == request.auth.uid || resource.data.childMinderUid == request.auth.uid));
       allow create: if isPrimaryAdmin() || schoolOwnedCreate();
