@@ -63,7 +63,7 @@ async function loadParentNotifications(){const box=$('parentNotifications');try{
 let parentRouteMap=null,parentRouteLine=null,parentStartMarker=null,parentEndMarker=null,parentLastSession=null;
 function updateLiveMap(rows){
  const status=$('liveMapStatus'),mapBox=$('driverLiveMap');
- const valid=rows.filter(x=>x.type==='vehicle-location'&&Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude)));
+ const twelveHoursAgo=Date.now()-(12*60*60*1000);\n const valid=rows.filter(x=>{const time=x.createdAt?.toMillis?.()||Date.parse(x.recordedAt)||0;return x.type==='vehicle-location'&&time>=twelveHoursAgo&&Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude))});
  if(!valid.length){status.textContent='Waiting for the driver or child minder to start GPS and pick up your child. The route will appear here automatically.';if(parentRouteLine)parentRouteLine.setLatLngs([]);return}
  valid.sort((a,b)=>(a.createdAt?.toMillis?.()||Date.parse(a.recordedAt)||0)-(b.createdAt?.toMillis?.()||Date.parse(b.recordedAt)||0));
  const newest=valid[valid.length-1],session=newest.trackingSessionId||'latest-route';
