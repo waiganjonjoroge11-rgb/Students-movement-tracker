@@ -9,6 +9,9 @@ on:
       - '.github/workflows/android-apk.yml'
       - 'native-app/BUILD_TRIGGER.md'
       - 'driver/index.html'
+      - 'monitor/index.html'
+      - 'monitor/school/**'
+      - 'parent/index.html'
 
 permissions:
   contents: read
