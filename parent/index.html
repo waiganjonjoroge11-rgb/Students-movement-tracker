@@ -64,8 +64,13 @@ async function loadParentTransportServices(studentIds){
  const box=$('parentTransportServiceList');box.innerHTML='';
  if(!studentIds.length){box.textContent='No linked children are available.';return}
  try{
-  const groups=await getDocs(query(collection(db,'transport_services'),where('parentUids','array-contains',auth.currentUser.uid)));
-  const services=groups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false&&Array.isArray(x.studentIds)&&x.studentIds.some(id=>studentIds.includes(id)));
+  // Read by parent UID first, then by each linked child ID. The child-ID
+  // queries also find older services created before parentUids was populated.
+  const lookups=await Promise.all([
+   getDocs(query(collection(db,'transport_services'),where('parentUids','array-contains',auth.currentUser.uid))),
+   ...studentIds.map(studentId=>getDocs(query(collection(db,'transport_services'),where('studentIds','array-contains',studentId))))
+  ]);
+  const services=lookups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false&&Array.isArray(x.studentIds)&&x.studentIds.some(id=>studentIds.includes(id)));
   const seen=new Set(),unique=services.filter(x=>!seen.has(x.id)&&seen.add(x.id));
   if(!unique.length){box.textContent='Your school has not assigned a carpool or private-car service to your linked children yet.';return}
   const names=new Map((lastChildren||[]).map(c=>[c.id,c.name||c.fullName||c.studentName||c.id]));
