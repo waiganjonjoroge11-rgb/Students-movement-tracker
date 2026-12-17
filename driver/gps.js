@@ -161,8 +161,8 @@ async function drainPositionQueue() {
 
 function startGpsWatch(isRetry = false) {
   if (watchId !== null || activeStudents.size === 0) return;
-  if (!currentUser || !driverProfile?.schoolId || driverProfile.role !== "driver") {
-    setStatus("GPS cannot start: sign in with a driver account assigned to a school.");
+  if (!currentUser || !driverProfile?.schoolId || !["driver", "child_minder"].includes(driverProfile.role)) {
+    setStatus("GPS cannot start: sign in with an active driver or child minder account assigned to a school.");
     return;
   }
   if (!("geolocation" in navigator)) {
@@ -257,11 +257,12 @@ onAuthStateChanged(auth, async user => {
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
     driverProfile = snap.exists() ? snap.data() : null;
-    if (!driverProfile?.schoolId || driverProfile.role !== "driver" || driverProfile.active === false) {
-      setStatus("This account is not an active driver assigned to a school. GPS is unavailable.");
+    if (!driverProfile?.schoolId || !["driver", "child_minder"].includes(driverProfile.role) || driverProfile.active === false) {
+      setStatus("This account is not an active driver or child minder assigned to a school. GPS is unavailable.");
       stopGpsWatch(null);
     } else {
       setStatus("GPS is ready. It starts automatically when a student is picked up.");
+      if (activeStudents.size > 0) startGpsWatch();
     }
   } catch (error) {
     setStatus("Could not verify driver account: " + error.message);
