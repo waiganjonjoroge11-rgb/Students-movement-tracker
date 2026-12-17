@@ -96,8 +96,8 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
   if (!uid || uid.length > 128 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "A valid account ID is required.");
   const userRef = db.collection("users").doc(uid);
   const user = await userRef.get();
-  if (!user.exists || user.get("schoolId") !== schoolId || !["driver", "parent"].includes(user.get("role"))) {
-    throw new HttpsError("not-found", "That parent or driver account does not belong to your school.");
+  if (!user.exists || user.get("schoolId") !== schoolId || !["driver", "parent", "child_minder"].includes(user.get("role"))) {
+    throw new HttpsError("not-found", "That parent, driver or child minder account does not belong to your school.");
   }
   const role = user.get("role");
   const email = String(user.get("email") || "").trim().toLowerCase();
@@ -122,7 +122,7 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
       const data = student.data();
       const matches = role === "driver"
         ? data.driverUid === uid || data.assignedDriverUid === uid
-        : data.parentUid === uid || (email && data.parentEmail === email);
+        : role === "parent" ? data.parentUid === uid || (email && data.parentEmail === email) : data.childMinderUid === uid;
       if (matches) relatedStudents.push({ ref: student.ref, data });
     }
   }
@@ -147,10 +147,14 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
       if (role === "driver") {
         if (next.driverUid === uid) next.driverUid = "";
         if (next.assignedDriverUid === uid) next.assignedDriverUid = "";
-      } else {
+      } else if (role === "parent") {
         if (next.parentUid === uid) delete next.parentUid;
         if (email && next.parentEmail === email) delete next.parentEmail;
         delete next.parentName;
+      } else {
+        if (next.childMinderUid === uid) next.childMinderUid = "";
+        if (next.childMinderEmail === email) next.childMinderEmail = "";
+        if (next.childMinderName) next.childMinderName = "";
       }
       batch.set(item.ref, next);
     }
