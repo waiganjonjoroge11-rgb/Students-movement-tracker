@@ -180,6 +180,13 @@ async function refreshTransportServices(){
   const snap=adminSchoolId?await getDocs(query(collection(db,'transport_services'),where('schoolId','==',adminSchoolId),limit(300))):await getDocs(query(collection(db,'transport_services'),limit(500)));
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toDate?.().getTime?.()||0)-(a.createdAt?.toDate?.().getTime?.()||0));
   for(const x of rows){
+   const assignedStudents=(datasets.students||[]).filter(s=>(x.studentIds||[]).includes(s.id));
+   const parentUids=[...new Set(assignedStudents.map(s=>s.parentUid).filter(uid=>typeof uid==='string'&&uid.trim()))];
+   const oldParentUids=Array.isArray(x.parentUids)?x.parentUids:[];
+   if(parentUids.length&&(parentUids.length!==oldParentUids.length||parentUids.some(uid=>!oldParentUids.includes(uid)))){
+    await updateDoc(doc(db,'transport_services',x.id),{parentUids,updatedAt:serverTimestamp()});
+    x.parentUids=parentUids;
+   }
    const tr=document.createElement('tr');
    const type=x.serviceType==='carpool'?'Carpool':'Private car';
    const values=[x.name||'—',type,(x.schoolName||x.schoolId||'—')+' / '+(x.route||'—'),(x.vehicle||'Vehicle')+' · '+(x.registration||'—'),(x.driverName||'—')+(x.driverEmail?' · '+x.driverEmail:''),(Array.isArray(x.studentNames)?x.studentNames.join(', '):'')+' ('+(x.studentIds||[]).length+')',x.departureTime||'Not set'];
@@ -211,6 +218,7 @@ $('transportServiceForm').onsubmit=async e=>{
    pickupPoint:$('servicePickup').value.trim(),dropoffPoint:$('serviceDropoff').value.trim(),
    departureTime:$('serviceTime').value||'',feePerStudent:Number($('serviceFee').value||0),
    studentIds:students.map(s=>s.id),studentNames:students.map(s=>s.name||s.fullName||s.id),
+   parentUids:[...new Set(students.map(s=>s.parentUid).filter(uid=>typeof uid==='string'&&uid.trim()))],
    active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser?.uid||''
   });
   $('transportServiceForm').reset();populateTransportSchools();$('transportServiceMsg').textContent='Transport service created successfully. It is now listed below.';await refreshTransportServices();
