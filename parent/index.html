@@ -63,9 +63,8 @@ async function renderDriverDetails(children,rows){const box=$('driverDetails');b
 async function loadParentTransportServices(studentIds){
  const box=$('parentTransportServiceList');box.innerHTML='';
  if(!studentIds.length){box.textContent='No linked children are available.';return}
- const batches=[];for(let i=0;i<studentIds.length;i+=30)batches.push(studentIds.slice(i,i+30));
  try{
-  const groups=await Promise.all(batches.map(batch=>getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains-any',batch)))));
+  const groups=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('parentUids','array-contains',auth.currentUser.uid)));
   const services=groups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false);
   const seen=new Set(),unique=services.filter(x=>!seen.has(x.id)&&seen.add(x.id));
   if(!unique.length){box.textContent='Your school has not assigned a carpool or private-car service to your linked children yet.';return}
