@@ -231,6 +231,9 @@ service cloud.firestore {
     }
     match /transport_services/{serviceId} {
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isParent() && resource.data.schoolId == profile().schoolId
+          && resource.data.studentIds is list
+          && resource.data.studentIds.hasAny(profile().studentIds))
         || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
           && (resource.data.driverUid == request.auth.uid || resource.data.childMinderUid == request.auth.uid));
       allow create: if isPrimaryAdmin() || schoolOwnedCreate();
