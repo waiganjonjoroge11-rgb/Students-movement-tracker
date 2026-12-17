@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken: token }),
-        signal: AbortSignal.timeout(10000),
+        signal: controllerSignal(8000),
       },
     );
     if (!verifyResponse.ok) {
@@ -87,7 +87,7 @@ Deno.serve(async (req) => {
         "x-upsert": "true",
       },
       body: bytes,
-      signal: AbortSignal.timeout(25000),
+      signal: controllerSignal(12000),
     });
     if (!upload.ok) {
       const detail = (await upload.text()).slice(0, 300);
@@ -106,6 +106,12 @@ Deno.serve(async (req) => {
     return json({ error: `Student photo upload failed during ${stage}: ${message}` }, timeout ? 504 : 500);
   }
 });
+
+function controllerSignal(ms: number) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
