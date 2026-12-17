@@ -230,8 +230,10 @@ service cloud.firestore {
       allow update, delete: if isAdmin() || sameSchool(resource.data);
     }
     function parentAssignedTransport(data) {
-      return isParent() && data.parentUids is list
-        && request.auth.uid in data.parentUids;
+      return isParent() && (
+        (data.parentUids is list && request.auth.uid in data.parentUids)
+        || (data.studentIds is list && data.studentIds.hasAny(profile().studentIds))
+      );
     }
     match /transport_services/{serviceId} {
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
