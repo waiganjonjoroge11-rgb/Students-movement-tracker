@@ -1,4 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldPath, FieldValue } = require("firebase-admin/firestore");
@@ -8,6 +9,33 @@ const AT_USERNAME = defineString("AT_USERNAME");
 const AT_SENDER_ID = defineString("AT_SENDER_ID", { default: "" });
 
 initializeApp();
+
+// Automatically remove old GPS-only tracking points every hour. Pickup,
+// drop-off, attendance, and other movement history records are preserved.
+exports.clearExpiredVehicleTracking = onSchedule(
+  { schedule: "every 60 minutes", timeZone: "Africa/Nairobi", memory: "256MiB", timeoutSeconds: 540 },
+  async () => {
+    const cutoff = new Date(Date.now() - 12 * 60 * 60 * 1000);
+    let deleted = 0;
+    while (true) {
+      const expired = await db.collection("movement_history")
+        .where("type", "==", "vehicle-location")
+        .where("createdAt", "<", cutoff)
+        .orderBy("createdAt", "asc")
+        .limit(400)
+        .get();
+      if (expired.empty) break;
+      const batch = db.batch();
+      for (const point of expired.docs) batch.delete(point.ref);
+      await batch.commit();
+      deleted += expired.size;
+      if (expired.size < 400) break;
+    }
+    console.log(`Expired vehicle GPS points deleted: ${deleted}`);
+    return { deleted };
+  }
+);
+
 
 const db = getFirestore();
 const PRIMARY_ADMIN_EMAIL = "waiganjoinfinix@gmail.com";
