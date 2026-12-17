@@ -1,0 +1,38 @@
+name: Deploy Student Movement Admin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "monitor/**"
+      - ".github/workflows/deploy-admin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STUDENT_MOVEMENT_TRACKER }}
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Configure admin Hosting target
+        run: firebase target:apply hosting monitor student-movement-admin --project student-movement-tracker
+
+      - name: Deploy admin portal
+        run: firebase deploy --only hosting:monitor --project student-movement-tracker --non-interactive
