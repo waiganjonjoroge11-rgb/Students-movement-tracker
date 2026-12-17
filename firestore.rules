@@ -40,7 +40,13 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
-        || (isSchoolManager() && resource.data.schoolId == mySchoolId()));
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        // Parents may read only the child-minder profile assigned to one of
+        // their own linked children, within the same school.
+        || (isParent() && resource.data.role == 'child_minder'
+          && resource.data.schoolId == profile().schoolId
+          && resource.data.studentIds is list
+          && resource.data.studentIds.hasAny(profile().studentIds)));
       allow create: if isAdmin()
         || (isSchoolManager() && request.resource.data.schoolId == mySchoolId()
           && request.resource.data.role in ['driver', 'parent', 'child_minder']);
