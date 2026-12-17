@@ -38,7 +38,7 @@ service cloud.firestore {
         || (isSchoolManager() && resource.data.schoolId == mySchoolId()));
       allow create: if isAdmin()
         || (isSchoolManager() && request.resource.data.schoolId == mySchoolId()
-          && request.resource.data.role in ['driver', 'parent']);
+          && request.resource.data.role in ['driver', 'parent', 'child_minder']);
       allow update: if isAdmin()
         || (isSchoolManager() && resource.data.schoolId == mySchoolId()
           && request.resource.data.schoolId == resource.data.schoolId
