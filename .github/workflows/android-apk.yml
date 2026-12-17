@@ -8,6 +8,7 @@ on:
       - 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'
       - '.github/workflows/android-apk.yml'
       - 'native-app/BUILD_TRIGGER.md'
+      - 'driver/index.html'
 
 permissions:
   contents: read
@@ -37,6 +38,10 @@ jobs:
             app_name: Student Movement Tracker – Driver
             app_id: com.samuel.studentmovementtracker.driver
             artifact: Student-Movement-Tracker-Driver-APK
+          - label: Child Minder
+            app_name: Student Movement Tracker – Child Minder
+            app_id: com.samuel.studentmovementtracker.childminder
+            artifact: Student-Movement-Tracker-Child-Minder-APK
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -214,7 +219,7 @@ jobs:
           </body>
           </html>
           HTML
-          elif [ "$APP_ROLE" = "Driver" ]; then
+          elif [ "$APP_ROLE" = "Driver" ] || [ "$APP_ROLE" = "Child Minder" ]; then
             cat > dist/index.html <<'HTML'
           <!doctype html>
           <html lang="en">
