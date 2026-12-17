@@ -229,5 +229,14 @@ service cloud.firestore {
         || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
       allow update, delete: if isAdmin() || sameSchool(resource.data);
     }
+    match /transport_services/{serviceId} {
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
+          && (resource.data.driverUid == request.auth.uid || resource.data.childMinderUid == request.auth.uid));
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
+        && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
   }
 }
