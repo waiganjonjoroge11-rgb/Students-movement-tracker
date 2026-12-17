@@ -6,7 +6,7 @@
 <div id="dashboard" class="hidden"><section class="panel"><h2>Welcome, <span id="parentName">Parent</span></h2><p class="muted">This dashboard shows only children linked to your parent account.</p><div class="grid"><div class="stat"><div class="muted">Children linked</div><div class="num" id="childCount">—</div></div><div class="stat"><div class="muted">Latest pickup updates</div><div class="num" id="pickupCount">—</div></div><div class="stat"><div class="muted">Movement updates</div><div class="num" id="movementCount">—</div></div></div><p><button id="refresh">Refresh updates</button> <button id="enableNotifications" type="button">Enable phone notifications</button></p><p id="notificationMsg" class="muted small" aria-live="polite">Enable notifications to receive pickup and drop-off alerts even when this portal is closed.</p><div id="dataMsg" class="status"></div></section>
 <section class="panel"><h2>My children</h2><div id="children"><p class="muted">Loading your linked children…</p></div></section>
 <section class="panel" id="driverSection"><h2>My Child’s Driver</h2><p class="muted">Driver contact and vehicle details for your child’s recorded journeys.</p><div id="driverDetails"><p class="muted">Driver details will appear when a driver records a pickup or movement for your child.</p></div></section>
-<section class="panel" id="movementTools"><h2>Movement map and downloadable records</h2><p class="muted">Choose a date range to download your linked child’s movement history. The live map refreshes as the driver shares GPS while tracking is active.</p><div class="grid"><label>From date<input id="movementFrom" type="date"></label><label>To date<input id="movementTo" type="date"></label></div><p><button id="downloadMovements" type="button">Download selected records (CSV)</button></p><div id="liveMapStatus" class="status">Waiting for the driver’s GPS location.</div><div id="driverLiveMap" role="region" aria-label="Live driver and child minder route map" style="width:100%;height:360px;border-radius:12px;background:#edf4fa;overflow:hidden"></div><p class="muted small">The map displays the latest GPS point recorded for your linked child. If no point appears, ask the driver to start GPS tracking and select the child being transported.</p></section>\n<section class="panel"><h2>Notifications</h2><p class="muted">Pickup and safe drop-off alerts sent by your child’s driver.</p><div id="parentNotifications"><p class="muted">No notifications loaded.</p></div></section>
+<section class="panel" id="movementTools"><h2>Movement map and downloadable records</h2><p class="muted">Choose a date range to download your linked child’s movement history. The live map refreshes as the driver shares GPS while tracking is active.</p><div class="grid"><label>From date<input id="movementFrom" type="date"></label><label>To date<input id="movementTo" type="date"></label></div><p><button id="downloadMovements" type="button">Download selected records (CSV)</button></p><div id="liveMapStatus" class="status">Waiting for the driver’s GPS location.</div><div id="routeTimeSummary" class="grid" style="margin:10px 0 14px"><div class="stat"><div class="muted">GPS started</div><strong id="routeStartTime">Waiting for first GPS point</strong><div id="routeStartLocation" class="muted small"></div></div><div class="stat"><div class="muted">Latest / ending GPS point</div><strong id="routeEndTime">Waiting for GPS point</strong><div id="routeEndLocation" class="muted small"></div></div></div><div id="driverLiveMap" role="region" aria-label="Live driver and child minder route map" style="width:100%;height:360px;border-radius:12px;background:#edf4fa;overflow:hidden"></div><p class="muted small">The map displays the latest GPS point recorded for your linked child. If no point appears, ask the driver to start GPS tracking and select the child being transported.</p></section>\n<section class="panel"><h2>Notifications</h2><p class="muted">Pickup and safe drop-off alerts sent by your child’s driver.</p><div id="parentNotifications"><p class="muted">No notifications loaded.</p></div></section>
 <section class="panel" id="contactSchoolPanel"><h2>Contact School Management</h2><p class="muted">Send a message or request directly to your child’s school. Only your school’s management can see it.</p><form id="parentSchoolMessageForm" class="grid"><select id="schoolMessageStudent" required><option value="">Choose your child</option></select><input id="schoolMessageSubject" maxlength="100" placeholder="Subject" required><textarea id="schoolMessageBody" rows="4" maxlength="2000" placeholder="Write your message to school management…" required></textarea><button id="sendSchoolMessage" type="submit">Send message to school</button></form><div id="schoolMessageStatus" class="status" aria-live="polite"></div></section>\n<section class="panel"><h2>Pickup and attendance updates</h2><p class="muted">Shows the latest pickup status recorded by the driver.</p><div id="pickups"><p class="muted">No updates loaded.</p></div></section>
 <section class="panel"><h2>Journey and movement history</h2><p class="muted">Includes available route, vehicle, time and shared location details.</p><div id="history"><p class="muted">No movement updates loaded.</p></div></section></div></main>
 <script>
@@ -61,16 +61,56 @@ const stamp=v=>v?.toDate?v.toDate().toLocaleString():'Time unavailable';
 async function renderDriverDetails(children,rows){const box=$('driverDetails');box.innerHTML='';let d=null;const assignedIds=[...new Set(children.map(s=>s.assignedDriverUid||s.driverUid).filter(Boolean))];for(const uid of assignedIds){try{const snap=await getDoc(doc(db,'driver_public_profiles',uid));if(snap.exists()){d={...snap.data(),uid};break}}catch(profileError){console.warn('Assigned driver profile could not be loaded:',profileError)}}if(!d){const candidates=rows.filter(x=>x.driverUid||x.driverName||x.driverEmail||x.driverPhotoURL||x.photoURL).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));const event=candidates.find(x=>x.driverUid)||candidates[0];if(event?.driverUid){try{const snap=await getDoc(doc(db,'driver_public_profiles',event.driverUid));if(snap.exists())d={...event,...snap.data()};else d=event}catch(profileError){console.warn('Driver profile could not be loaded:',profileError);d=event}}else d=event}if(!d){const p=document.createElement('p');p.className='muted';p.textContent='No driver has been assigned to your child yet. Driver details will appear here once the school assigns one.';box.append(p);return}const card=document.createElement('div');card.className='driver-card';const photo=document.createElement('img');photo.className='driver-photo';photo.alt='Driver photograph';const photoUrl=d.photoURL||d.driverPhotoURL||d.photoUrl||(d.uid||d.driverUid?'https://apjnbjctqppzjvvkjcew.supabase.co/storage/v1/object/public/driver-photos/'+(d.uid||d.driverUid)+'/profile':'');if(photoUrl)photo.src=photoUrl;else photo.alt='Driver photograph not yet uploaded';photo.onerror=()=>{photo.removeAttribute('src');photo.alt='Driver photograph not yet uploaded'};const info=document.createElement('div');info.className='driver-info';const heading=document.createElement('div');heading.className='driver-label';heading.textContent=d.name||d.driverName||'Assigned driver';info.append(heading);const fields=[['Phone',d.phone||d.phoneNumber||d.driverPhone],['Email',d.email||d.driverEmail],['Staff number',d.staffNumber||d.staffNo||d.driverStaffNumber],['Vehicle',d.vehicle||d.driverVehicle],['Driving licence',d.licenceNumber||d.licenseNumber||d.licence],['Licence expiry',d.licenceExpiry||d.licenseExpiry],['Route',d.route]];for(const [label,value] of fields){if(!value)continue;const p=document.createElement('p');const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(value));if(label==='Phone'){const a=document.createElement('a');a.href='tel:'+String(value).replace(/[^+\\d]/g,'');a.textContent=' Call driver';p.append(a)}info.append(p)}const note=document.createElement('p');note.className='muted small';note.textContent=photoUrl?'Driver photograph provided by the school or driver.':'Driver has not uploaded a photograph yet.';info.append(note);card.append(photo,info);box.append(card)}function showEvents(id,rows,type){const box=$(id);box.innerHTML='';rows.forEach(x=>{const item=document.createElement('div');item.className='event';const title=document.createElement('strong');title.textContent=type==='pickup'?(x.studentName||'Child')+' — '+(x.status==='picked'?'Picked up ✓':x.status==='absent'?'Marked absent ✗':x.status||'Update'):(x.type||'Movement update')+' — '+(x.studentName||'Child');const detail=document.createElement('div');detail.className='muted small';detail.textContent=[x.route&&'Route: '+x.route,x.vehicle&&'Vehicle: '+x.vehicle,(x.driverName||x.driverEmail)&&'Driver: '+(x.driverName||x.driverEmail),x.driverPhone&&'Phone: '+x.driverPhone,x.driverStaffNumber&&'Staff no.: '+x.driverStaffNumber,(x.driverVehicle||x.vehicle)&&'Assigned vehicle: '+(x.driverVehicle||x.vehicle),stamp(x.createdAt)].filter(Boolean).join(' • ');const driverPhotoURL=x.driverPhotoURL||x.photoURL||'';if(driverPhotoURL){const photo=document.createElement('img');photo.src=driverPhotoURL;photo.alt=(x.driverName||'Driver')+' photograph';photo.loading='lazy';photo.style.cssText='width:64px;height:64px;border-radius:50%;object-fit:cover;margin:8px 10px 4px 0;vertical-align:middle';item.append(photo)}item.append(title,detail);if(Number.isFinite(x.latitude)&&Number.isFinite(x.longitude)){const a=document.createElement('a');a.href='https://maps.google.com/?q='+encodeURIComponent(x.latitude+','+x.longitude);a.target='_blank';a.rel='noopener noreferrer';a.textContent='View shared location';item.append(document.createElement('br'),a)}box.append(item)});if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No '+(type==='pickup'?'pickup':'movement')+' updates recorded yet.';box.append(p)}}
 async function loadParentNotifications(){const box=$('parentNotifications');try{const snap=await getDocs(query(collection(db,'parent_notifications'),where('parentUid','==',auth.currentUser.uid)));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,100);box.innerHTML='';if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No pickup or drop-off notifications yet.';box.append(p);return}for(const n of rows){const item=document.createElement('div');item.className='event';const title=document.createElement('strong');title.textContent=n.title||'Student movement update';const body=document.createElement('div');body.textContent=n.message||'Your child has a movement update.';const detail=document.createElement('div');detail.className='muted small';detail.textContent=(n.studentName||'Child')+' • '+stamp(n.createdAt);const del=document.createElement('button');del.type='button';del.textContent='Delete notification';del.style.cssText='background:#b42318;margin-top:8px;padding:8px 11px';del.onclick=async()=>{if(!confirm('Permanently delete this notification?'))return;del.disabled=true;try{await deleteDoc(doc(db,'parent_notifications',n.id));item.remove();if(!box.children.length){const p=document.createElement('p');p.className='muted';p.textContent='No notifications yet.';box.append(p)}}catch(e){del.disabled=false;alert('Could not delete notification: '+e.message)}};item.append(title,body,detail,del);box.append(item)}}catch(e){box.textContent='Could not load notifications: '+e.message}}
 let parentRouteMap=null,parentRouteLine=null,parentStartMarker=null,parentEndMarker=null,parentLastSession=null;
+function gpsDate(point){
+ const raw=point?.recordedAt||point?.trackingStartedAt||point?.createdAt;
+ if(raw?.toDate)return raw.toDate();
+ if(raw instanceof Date)return raw;
+ if(typeof raw==='number')return new Date(raw);
+ const parsed=raw?new Date(raw):null;
+ return parsed&&!Number.isNaN(parsed.getTime())?parsed:null;
+}
+function gpsTimeLabel(point){
+ const date=gpsDate(point);
+ return date?date.toLocaleString():'Time unavailable';
+}
+function gpsCoordinates(point){
+ return Number(point.latitude).toFixed(5)+', '+Number(point.longitude).toFixed(5);
+}
 function updateLiveMap(rows){
  const status=$('liveMapStatus'),mapBox=$('driverLiveMap');
- const twelveHoursAgo=Date.now()-(12*60*60*1000);\n const valid=rows.filter(x=>{const time=x.createdAt?.toMillis?.()||Date.parse(x.recordedAt)||0;return x.type==='vehicle-location'&&time>=twelveHoursAgo&&Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude))});
- if(!valid.length){status.textContent='Waiting for the driver or child minder to start GPS and pick up your child. The route will appear here automatically.';if(parentRouteLine)parentRouteLine.setLatLngs([]);return}
- valid.sort((a,b)=>(a.createdAt?.toMillis?.()||Date.parse(a.recordedAt)||0)-(b.createdAt?.toMillis?.()||Date.parse(b.recordedAt)||0));
+ const twelveHoursAgo=Date.now()-(12*60*60*1000);
+ const valid=rows.filter(x=>{
+  const date=gpsDate(x);
+  return x.type==='vehicle-location'&&date&&date.getTime()>=twelveHoursAgo&&Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude));
+ });
+ if(!valid.length){
+  status.textContent='Waiting for the driver or child minder to start GPS and pick up your child. The route will appear here automatically.';
+  $('routeStartTime').textContent='Waiting for first GPS point';
+  $('routeStartLocation').textContent='';
+  $('routeEndTime').textContent='Waiting for GPS point';
+  $('routeEndLocation').textContent='';
+  if(parentRouteLine)parentRouteLine.setLatLngs([]);
+  if(parentStartMarker){parentStartMarker.remove();parentStartMarker=null}
+  if(parentEndMarker){parentEndMarker.remove();parentEndMarker=null}
+  return;
+ }
+ valid.sort((a,b)=>gpsDate(a)-gpsDate(b));
  const newest=valid[valid.length-1],session=newest.trackingSessionId||'latest-route';
  let route=valid.filter(x=>(x.trackingSessionId||'latest-route')===session);
- const seen=new Set();route=route.filter(x=>{const key=[x.latitude,x.longitude,x.recordedAt||x.createdAt?.toMillis?.()].join('|');if(seen.has(key))return false;seen.add(key);return true});
+ const seen=new Set();
+ route=route.filter(x=>{
+  const key=[x.latitude,x.longitude,gpsDate(x)?.getTime()].join('|');
+  if(seen.has(key))return false;
+  seen.add(key);
+  return true;
+ });
  if(!route.length)route=[newest];
+ const first=route[0],last=route[route.length-1];
  const latlngs=route.map(x=>[Number(x.latitude),Number(x.longitude)]);
+ $('routeStartTime').textContent=gpsTimeLabel(first);
+ $('routeStartLocation').textContent='Start: '+gpsCoordinates(first);
+ $('routeEndTime').textContent=gpsTimeLabel(last);
+ $('routeEndLocation').textContent='Latest point: '+gpsCoordinates(last);
  if(!window.L){status.textContent='Map library is loading. Please wait a moment.';return}
  if(!parentRouteMap){
   parentRouteMap=L.map(mapBox,{scrollWheelZoom:true}).setView(latlngs[latlngs.length-1],15);
@@ -80,15 +120,15 @@ function updateLiveMap(rows){
  const startPoint=latlngs[0],endPoint=latlngs[latlngs.length-1];
  if(parentStartMarker)parentStartMarker.remove();
  if(parentEndMarker)parentEndMarker.remove();
- parentStartMarker=L.marker(startPoint).addTo(parentRouteMap).bindPopup('Journey starting point');
- parentEndMarker=L.marker(endPoint).addTo(parentRouteMap).bindPopup('Latest location / journey endpoint');
+ parentStartMarker=L.marker(startPoint).addTo(parentRouteMap).bindPopup('GPS started: '+gpsTimeLabel(first)+'<br>Starting coordinates: '+gpsCoordinates(first));
+ parentEndMarker=L.marker(endPoint).addTo(parentRouteMap).bindPopup('Latest / ending GPS point: '+gpsTimeLabel(last)+'<br>Coordinates: '+gpsCoordinates(last));
  if(parentLastSession!==session||latlngs.length===1){parentRouteMap.fitBounds(parentRouteLine.getBounds().pad(.18),{maxZoom:16});parentLastSession=session}
  else parentRouteMap.panTo(endPoint,{animate:true,duration:.5});
- const age=Date.now()-(newest.createdAt?.toMillis?.()||Date.parse(newest.recordedAt)||Date.now());
+ const age=Date.now()-gpsDate(newest).getTime();
  const live=age<90000?'LIVE · updating automatically':'Last location · waiting for next GPS update';
  const person=newest.driverName||newest.driverEmail||'Driver / child minder';
  const speed=Number.isFinite(Number(newest.speedKmh))?' · Speed: '+Number(newest.speedKmh).toFixed(1)+' km/h':'';
- status.textContent=live+' · '+person+' · '+latlngs.length+' route points · Start to latest point shown in blue · Updated '+stamp(newest.createdAt)+speed;
+ status.textContent=live+' · '+person+' · '+latlngs.length+' route points · Blue line from GPS start to latest point · Updated '+gpsTimeLabel(newest)+speed;
 }
 function downloadCSV(){const from=$('movementFrom').value,to=$('movementTo').value;const rows=lastMovements.filter(x=>{const ms=x.createdAt?.toMillis?.();if(!ms)return false;const day=new Date(ms).toISOString().slice(0,10);return(!from||day>=from)&&(!to||day<=to)});const cols=['studentName','type','status','route','vehicle','driverName','driverEmail','driverPhone','latitude','longitude','createdAt'];const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const lines=[cols.join(','),...rows.map(x=>cols.map(k=>quote(k==='createdAt'?(x.createdAt?.toDate?.().toLocaleString()||''):x[k])).join(','))];const blob=new Blob([lines.join('\\r\\n')],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='my-child-movement-records.csv';a.click();URL.revokeObjectURL(url);$('liveMapStatus').textContent='Downloaded '+rows.length+' movement records.'}
 $('downloadMovements').onclick=downloadCSV;
