@@ -67,8 +67,8 @@ async function loadParentTransportServices(studentIds){
   // Read by parent UID first, then by each linked child ID. The child-ID
   // queries also find older services created before parentUids was populated.
   const lookups=await Promise.all([
-   getDocs(query(collection(db,'transport_services'),where('parentUids','array-contains',auth.currentUser.uid))),
-   ...studentIds.map(studentId=>getDocs(query(collection(db,'transport_services'),where('studentIds','array-contains',studentId))))
+   getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('parentUids','array-contains',auth.currentUser.uid))),
+   ...studentIds.map(studentId=>getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',studentId))))
   ]);
   const services=lookups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false&&Array.isArray(x.studentIds)&&x.studentIds.some(id=>studentIds.includes(id)));
   const seen=new Set(),unique=services.filter(x=>!seen.has(x.id)&&seen.add(x.id));
