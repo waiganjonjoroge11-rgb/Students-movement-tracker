@@ -3,7 +3,7 @@ const FIREBASE_API_KEY = "AIzaSyDY1k8XnAEocRbO47oh_m60EA90lVqhews";
 const BUCKET = "driver-photos";
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-file-name, x-file-owner-uid, x-student-id, x-school-id",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-file-name, x-file-owner-uid, x-student-id, x-record-id, x-photo-kind, x-school-id",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Max-Age": "86400",
   "Vary": "Origin",
@@ -42,12 +42,13 @@ Deno.serve(async (req) => {
     // cannot overwrite another account's student photo, even if they alter IDs.
     const ownerUid = (req.headers.get("x-file-owner-uid") || "").trim();
     if (!ownerUid || ownerUid !== uid) {
-      return json({ error: "Photo ownership check failed. Only the account that registered this student can upload its photo." }, 403);
+      return json({ error: "Photo ownership check failed. Only the signed-in school account can upload a profile photo." }, 403);
     }
     const schoolId = (req.headers.get("x-school-id") || "").trim();
-    const studentId = (req.headers.get("x-student-id") || "").trim();
-    if (!schoolId || !/^[a-zA-Z0-9_-]{1,128}$/.test(studentId)) {
-      return json({ error: "A valid school ID and student record ID are required." }, 400);
+    const photoKind = (req.headers.get("x-photo-kind") || "student").trim();
+    const recordId = (req.headers.get("x-record-id") || req.headers.get("x-student-id") || "").trim();
+    if (!schoolId || !["student", "child_minder"].includes(photoKind) || !/^[a-zA-Z0-9_-]{1,128}$/.test(recordId)) {
+      return json({ error: "A valid school ID, photo type and record ID are required." }, 400);
     }
 
     stage = "image validation";
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
 
     stage = "Storage upload";
     const safeSchoolId = schoolId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const path = `school-students/${uid}/${safeSchoolId}/${studentId}/profile`;
+    const path = `school-${photoKind === "student" ? "students" : "child-minders"}/${uid}/${safeSchoolId}/${recordId}/profile`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
