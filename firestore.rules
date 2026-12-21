@@ -236,13 +236,16 @@ service cloud.firestore {
       allow update, delete: if isAdmin() || sameSchool(resource.data);
     }
     function parentAssignedTransport(data) {
-      // Parent transport reads are restricted to their school and linked children.
+      // A parent may read a service linked by parent UID, or by one of the
+      // child IDs on the parent's own profile. Keep the UID branch independent
+      // of studentIds so valid parentUids queries are not denied unnecessarily.
       return isParent()
         && profile().schoolId is string
         && data.schoolId == profile().schoolId
-        && profile().studentIds is list
         && ((data.parentUids is list && request.auth.uid in data.parentUids)
-          || (data.studentIds is list && data.studentIds.hasAny(profile().studentIds)));
+          || (profile().studentIds is list
+            && data.studentIds is list
+            && data.studentIds.hasAny(profile().studentIds)));
     }
     match /transport_services/{serviceId} {
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
