@@ -66,11 +66,19 @@ async function loadParentTransportServices(studentIds){
  try{
   // Read by parent UID first, then by each linked child ID. The child-ID
   // queries also find older services created before parentUids was populated.
-  const lookups=await Promise.all([
+  // Keep each lookup independent: Firestore can reject one legacy query even
+  // when the parent-UID query is authorized. A single rejected query must not
+  // hide valid services returned by the other lookups.
+  const lookups=await Promise.allSettled([
    getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('parentUids','array-contains',auth.currentUser.uid))),
    ...studentIds.map(studentId=>getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',studentId))))
   ]);
-  const services=lookups.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false&&Array.isArray(x.studentIds)&&x.studentIds.some(id=>studentIds.includes(id)));
+  const successful=lookups.filter(x=>x.status==='fulfilled').map(x=>x.value);
+  if(!successful.length){
+   const failure=lookups.find(x=>x.status==='rejected')?.reason;
+   throw failure||new Error('No transport-service lookup could be completed.');
+  }
+  const services=successful.flatMap(s=>s.docs.map(d=>({id:d.id,...d.data()}))).filter(x=>x.active!==false&&Array.isArray(x.studentIds)&&x.studentIds.some(id=>studentIds.includes(id)));
   const seen=new Set(),unique=services.filter(x=>!seen.has(x.id)&&seen.add(x.id));
   if(!unique.length){box.textContent='Your school has not assigned a carpool or private-car service to your linked children yet.';return}
   const names=new Map((lastChildren||[]).map(c=>[c.id,c.name||c.fullName||c.studentName||c.id]));
