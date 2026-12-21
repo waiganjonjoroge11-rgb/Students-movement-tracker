@@ -16,7 +16,9 @@ service cloud.firestore {
     function isParent() { return signedIn() && userRole() == "parent" && profile().active != false; }
     function linkedStudent(studentId) {
       return isParent()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds is list
         && studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId is string
         && exists(/databases/$(database)/documents/Students/$(studentId))
         && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId;
