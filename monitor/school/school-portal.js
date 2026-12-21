@@ -314,13 +314,14 @@ function populateSchoolTransportChoices(){
  students.forEach(s=>{const o=new Option((s.name||s.fullName||s.id)+' · '+(s.className||'Class not set')+(s.route?' · '+s.route:''),s.id);o.selected=oldStudents.has(s.id);studentSelect.add(o)});
 }
 function resetSchoolTransportForm(){
- editingTransportServiceId=null;editingTransportService=null;$('schoolTransportForm').reset();$('schoolTransportSeats').value=7;
+ editingTransportServiceId=null;editingTransportService=null;$('schoolTransportForm').reset();$('schoolTransportSeats').value=7;$('schoolTransportPhotoPreview').hidden=true;$('schoolTransportPhotoPreview').removeAttribute('src');
  $('schoolTransportSave').textContent='Create transport service';$('schoolTransportCancel').hidden=true;
  populateSchoolTransportChoices();
 }
 function editSchoolTransportService(service){
  if(service.schoolId!==profile.schoolId){status('schoolTransportMsg','This service belongs to another school.');return}
  editingTransportServiceId=service.id;editingTransportService=service;
+ $('schoolTransportPhoto').value='';const photoPreview=$('schoolTransportPhotoPreview');if(service.vehiclePhotoURL){photoPreview.src=service.vehiclePhotoURL;photoPreview.hidden=false}else{photoPreview.removeAttribute('src');photoPreview.hidden=true}
  $('schoolTransportName').value=service.name||'';$('schoolTransportType').value=service.serviceType||'carpool';
  $('schoolTransportRoute').value=service.route||'';$('schoolTransportVehicle').value=service.vehicle||'';
  $('schoolTransportRegistration').value=service.registration||'';$('schoolTransportSeats').value=service.seats||7;
@@ -339,6 +340,7 @@ async function refreshTransportServices(){
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toDate?.().getTime?.()||0)-(a.createdAt?.toDate?.().getTime?.()||0));
   rows.forEach(service=>{
    const tr=document.createElement('tr');
+   const photoCell=document.createElement('td');if(service.vehiclePhotoURL){const img=document.createElement('img');img.src=service.vehiclePhotoURL;img.alt=(service.vehicle||service.name||'Car')+' photo';img.loading='lazy';img.style.cssText='width:76px;height:56px;object-fit:cover;border-radius:7px';img.onerror=()=>{img.remove();photoCell.textContent='No photo'};photoCell.append(img)}else photoCell.textContent='No photo';tr.append(photoCell);
    const values=[service.name||'—',service.serviceType==='carpool'?'Carpool':'Private car',service.route||'—',(service.vehicle||'Vehicle')+' · '+(service.registration||'—'),service.driverName||drivers.find(d=>d.id===service.driverUid)?.name||'—',(service.studentNames||[]).join(', ')+' ('+(service.studentIds||[]).length+')',service.departureTime||'Not set',service.active===false?'Inactive':'Active'];
    values.forEach(v=>{const td=document.createElement('td');td.textContent=String(v);tr.append(td)});
    const actions=document.createElement('td'),edit=document.createElement('button'),toggle=document.createElement('button'),del=document.createElement('button');
@@ -347,11 +349,12 @@ async function refreshTransportServices(){
    del.textContent='Delete';del.style.cssText='width:auto;margin:2px;background:#a52828';del.onclick=async()=>{if(!confirm('Permanently delete '+(service.name||'this transport service')+'?'))return;del.disabled=true;try{await deleteDoc(doc(db,'transport_services',service.id));if(editingTransportServiceId===service.id)resetSchoolTransportForm();await refreshTransportServices()}catch(e){status('schoolTransportMsg','Could not delete service: '+(e.code||e.message));del.disabled=false}};
    actions.append(edit,toggle,del);tr.append(actions);body.append(tr);
   });
-  if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=9;td.textContent='No carpool or private-car services have been created for this school yet.';tr.append(td);body.append(tr)}
+  if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=10;td.textContent='No carpool or private-car services have been created for this school yet.';tr.append(td);body.append(tr)}
   status('schoolTransportMsg',rows.length+' transport service(s) loaded for '+(profile.schoolName||'your school')+'.');
  }catch(e){status('schoolTransportMsg','Could not load school transport services: '+(e.code||e.message))}
 }
 $('schoolTransportType').addEventListener('change',()=>{const max=$('schoolTransportType').value==='private_car'?7:53;$('schoolTransportSeats').max=String(max);if(Number($('schoolTransportSeats').value)>max)$('schoolTransportSeats').value=max});
+$('schoolTransportPhoto').onchange=()=>{const file=$('schoolTransportPhoto').files?.[0],preview=$('schoolTransportPhotoPreview');if(!file){preview.hidden=true;preview.removeAttribute('src');return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status('schoolTransportMsg','Use a JPG, PNG or WEBP car photo up to 5 MB.');$('schoolTransportPhoto').value='';preview.hidden=true;return}preview.src=URL.createObjectURL(file);preview.hidden=false};
 $('schoolTransportCancel').onclick=resetSchoolTransportForm;
 $('schoolTransportRefresh').onclick=refreshTransportServices;
 $('schoolTransportForm').onsubmit=async e=>{
@@ -367,8 +370,9 @@ $('schoolTransportForm').onsubmit=async e=>{
  try{if(editingTransportServiceId){
    if(!editingTransportService||editingTransportService.id!==editingTransportServiceId||editingTransportService.schoolId!==schoolId)throw new Error('The selected service could not be verified for this school. Refresh services and try again.');
    await updateDoc(doc(db,'transport_services',editingTransportServiceId),{...data,active:editingTransportService.active!==false});
+   const carPhoto=$('schoolTransportPhoto').files?.[0];if(carPhoto){status('schoolTransportMsg','Service details saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(editingTransportServiceId,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',editingTransportServiceId),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()})}
   }else await addDoc(collection(db,'transport_services'),{...data,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
-  status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully.':'Transport service created successfully.');resetSchoolTransportForm();await refreshTransportServices();
+  status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'):'Transport service created successfully.');resetSchoolTransportForm();await refreshTransportServices();
  }catch(err){status('schoolTransportMsg','Could not save transport service: '+(err.code||err.message))}
  finally{btn.disabled=false}
 };
