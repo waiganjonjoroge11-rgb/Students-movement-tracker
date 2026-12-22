@@ -187,7 +187,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == mySchoolId()
         && request.resource.data.sentBy == request.auth.uid
         && request.resource.data.title is string
-        && request.resource.data.message is string;
+        && request.resource.data.message is string
+        && (!('pickupPin' in request.resource.data) || (request.resource.data.pickupPin == true
+          && request.resource.data.pickupLatitude is number
+          && request.resource.data.pickupLongitude is number
+          && request.resource.data.pickupLatitude >= -90 && request.resource.data.pickupLatitude <= 90
+          && request.resource.data.pickupLongitude >= -180 && request.resource.data.pickupLongitude <= 180));
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.schoolId == profile().schoolId
           && resource.data.driverUid == request.auth.uid);
