@@ -40,7 +40,7 @@ async function notifyNativeGps(action) {
       students: [...activeStudents.entries()].map(([studentId, studentName]) => ({ studentId, studentName })),
       trackingSessionId,
       trackingStartedAt
-    }, "https://student-movement-driver.web.app");
+    }, "*");
   } catch (error) {
     setStatus("Could not start native background GPS: " + error.message);
   }
