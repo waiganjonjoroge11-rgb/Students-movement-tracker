@@ -456,7 +456,7 @@ jobs:
           config=json.loads(p.read_text())
           config["android"]={"useLegacyBridge": True}
           config.setdefault("plugins", {})["CapacitorHttp"]={"enabled": True}
-          p.write_text(json.dumps(config, indent=2)+"\\n")
+          p.write_text(json.dumps(config, indent=2)+"\n")
           manifest=Path("android/app/src/main/AndroidManifest.xml")
           xml=manifest.read_text()
           additions=[
@@ -467,7 +467,7 @@ jobs:
           ]
           for line in additions:
             if line not in xml:
-              xml=xml.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\\n'+line, 1)
+              xml=xml.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.INTERNET" />\n'+line, 1)
           manifest.write_text(xml)
           main_activity=Path("android/app/src/main/java/com/samuel/studentmovementtracker/MainActivity.java")
           main_activity.write_text("""package com.samuel.studentmovementtracker;
