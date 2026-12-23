@@ -175,8 +175,8 @@ async function loadDriverTransportServices(){
    const studentHeading=document.createElement('h4');studentHeading.textContent='Students to pick up';card.append(studentHeading);
    const list=document.createElement('div');list.className='service-student-list';list.style.cssText='display:grid;gap:8px';
    const ids=Array.isArray(service.studentIds)?[...new Set(service.studentIds.filter(id=>typeof id==='string'&&id.trim()))]:[];
-   const studentSnaps=await Promise.all(ids.map(id=>getDoc(doc(db,'Students',id))));
-   const serviceStudents=studentSnaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()})).filter(s=>s.schoolId===driverProfile.schoolId);
+   const names=Array.isArray(service.studentNames)?service.studentNames:[];
+   const serviceStudents=ids.map((id,index)=>({id,name:names[index]||id}));
    if(!serviceStudents.length){const p=document.createElement('p');p.className='muted';p.textContent=Array.isArray(service.studentNames)&&service.studentNames.length?service.studentNames.join(', '):'No students have been assigned to this service.';list.append(p)}
    for(const student of serviceStudents){
     const name=student.name||student.fullName||student.studentName||student.id;
