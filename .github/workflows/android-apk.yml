@@ -140,7 +140,7 @@ jobs:
           # The archived starter app contains a generic self-registration screen, which
           # is not an administrator interface and must never be shipped as the Admin app.
           if [ "$APP_ROLE" = "Admin" ]; then
-            cat > dist/index.html <<'HTML'
+            cat > index.html <<'HTML'
           <!doctype html>
           <html lang="en">
           <head>
@@ -275,11 +275,11 @@ jobs:
           <body>
             <iframe id="driverPortal" title="Driver portal" allow="geolocation; camera; microphone"></iframe>
             <div id="nativeGpsNotice" role="status">Android background GPS is ready.</div>
-            <script type="module" src="./native-driver.js"></script>
+            <script type="module" src="/src/native-driver.js"></script>
           </body>
           </html>
           HTML
-          cat > dist/native-driver.js <<'JS'
+          cat > src/native-driver.js <<'JS'
           import { registerPlugin } from "@capacitor/core";
 
           const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
@@ -444,6 +444,7 @@ jobs:
             }
           });
           JS
+          npm run build
           python3 - <<'PY'
           import json
           from pathlib import Path
