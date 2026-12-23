@@ -23,6 +23,44 @@ let lastSpeedSample = null;
 let saving = false;
 let pendingPosition = null;
 const activeStudents = new Map();
+const nativeApp = window.parent !== window;
+let nativeSpeedSample = null;
+
+async function notifyNativeGps(action) {
+  if (!nativeApp || !currentUser) return;
+  try {
+    const token = await currentUser.getIdToken();
+    window.parent.postMessage({
+      type: "smt-native-gps-session",
+      action,
+      token,
+      driverUid: currentUser.uid,
+      driverEmail: currentUser.email || "",
+      profile: driverProfile || {},
+      students: [...activeStudents.entries()].map(([studentId, studentName]) => ({ studentId, studentName })),
+      trackingSessionId,
+      trackingStartedAt
+    }, "https://student-movement-driver.web.app");
+  } catch (error) {
+    setStatus("Could not start native background GPS: " + error.message);
+  }
+}
+
+window.addEventListener("message", event => {
+  if (event.origin !== "https://student-movement-driver.web.app" || event.source !== window.parent) return;
+  const data = event.data || {};
+  if (data.type !== "smt-native-gps-position" || !data.position) return;
+  const p = data.position;
+  const point = { latitude: Number(p.latitude), longitude: Number(p.longitude) };
+  if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return;
+  const speedKmh = Number.isFinite(Number(p.speed)) && Number(p.speed) >= 0
+    ? Math.round(Number(p.speed) * 36) / 10 : null;
+  updateGpsMap(point, speedKmh, p.recordedAt || new Date().toISOString());
+  setStatus("BACKGROUND GPS RECORDING · " + activeStudents.size + " student(s) · " +
+    (speedKmh == null ? "Speed unavailable" : speedKmh + " km/h") +
+    " · " + new Date(p.recordedAt || Date.now()).toLocaleTimeString());
+});
+
 
 function setStatus(message) {
   if (status) status.textContent = message;
@@ -55,7 +93,8 @@ function updateGpsMap(position, speedKmh = null, recordedAt = null) {
 }
 
 function stopGpsWatch(message = "GPS tracking is stopped.") {
-  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+  if (nativeApp && watchId === "native") notifyNativeGps("stop");
+  if (watchId !== null && watchId !== "native" && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
   watchId = null;
   if (retryTimer !== null) clearTimeout(retryTimer);
   retryTimer = null;
@@ -183,6 +222,12 @@ function startGpsWatch(isRetry = false) {
     trackingStartedAt = new Date().toISOString();
     if (gpsRoute) gpsRoute.setLatLngs([]);
   }
+  if (nativeApp) {
+    watchId = "native";
+    notifyNativeGps("start");
+    setStatus("Starting Android background GPS service…");
+    return;
+  }
   setStatus(isRetry ? "Reconnecting to GPS…" : "A student has been picked up. Waiting for the first GPS location…");
   try {
     watchId = navigator.geolocation.watchPosition(position => {
@@ -202,6 +247,7 @@ function handleStudentMovement(event) {
   const detail = event.detail || {};
   const studentId = detail.studentId;
   if (detail.action === "end-trip") {
+    notifyNativeGps("stop");
     activeStudents.clear();
     pendingPosition = null;
     trackingSessionId = null;
@@ -214,9 +260,13 @@ function handleStudentMovement(event) {
   if (detail.action === "picked") {
     activeStudents.set(studentId, detail.studentName || studentId);
     if (activeStudents.size === 1) startGpsWatch();
-    else setStatus("GPS recording for " + activeStudents.size + " picked-up student(s).");
+    else {
+      if (nativeApp) notifyNativeGps("start");
+      setStatus("GPS recording for " + activeStudents.size + " picked-up student(s).");
+    }
   } else if (detail.action === "dropped") {
     activeStudents.delete(studentId);
+    if (nativeApp) notifyNativeGps(activeStudents.size === 0 ? "stop" : "start");
     if (activeStudents.size === 0) {
       pendingPosition = null;
       trackingSessionId = null;
