@@ -23,8 +23,8 @@ let lastSpeedSample = null;
 let saving = false;
 let pendingPosition = null;
 const activeStudents = new Map();
-const nativeApp = window.parent !== window;
-let nativeSpeedSample = null;
+let nativeApp = false;
+let nativeParentOrigin = "";
 
 async function notifyNativeGps(action) {
   if (!nativeApp || !currentUser) return;
@@ -40,15 +40,23 @@ async function notifyNativeGps(action) {
       students: [...activeStudents.entries()].map(([studentId, studentName]) => ({ studentId, studentName })),
       trackingSessionId,
       trackingStartedAt
-    }, "*");
+    }, nativeParentOrigin);
   } catch (error) {
     setStatus("Could not start native background GPS: " + error.message);
   }
 }
 
 window.addEventListener("message", event => {
-  if (event.origin !== "https://student-movement-driver.web.app" || event.source !== window.parent) return;
+  if (event.source !== window.parent) return;
   const data = event.data || {};
+  if (data.type === "smt-native-gps-ready") {
+    if (!/^https?:\\/\\/localhost(?::\\d+)?$/.test(event.origin)) return;
+    nativeParentOrigin = event.origin;
+    nativeApp = true;
+    if (activeStudents.size > 0) notifyNativeGps("start");
+    return;
+  }
+  if (!nativeApp || event.origin !== nativeParentOrigin) return;
   if (data.type !== "smt-native-gps-position" || !data.position) return;
   const p = data.position;
   const point = { latitude: Number(p.latitude), longitude: Number(p.longitude) };
