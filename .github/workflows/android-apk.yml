@@ -255,6 +255,7 @@ jobs:
           npx cap sync android
 
       - name: Enable native background GPS for Driver APK
+        # Packages the Android foreground location service with the authenticated driver portal bridge.
         if: matrix.label == 'Driver' || matrix.label == 'Child Minder'
         working-directory: native-app
         run: |
