@@ -1,5 +1,5 @@
 import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, onAuthStateChanged, onIdTokenChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, addDoc, serverTimestamp, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -292,6 +292,13 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pageshow", () => {
   if (activeStudents.size > 0 && watchId === null && retryTimer === null) startGpsWatch(true);
+});
+
+onIdTokenChanged(auth, user => {
+  if (user && activeStudents.size > 0) {
+    currentUser = user;
+    notifyNativeGps("start");
+  }
 });
 
 onAuthStateChanged(auth, async user => {
