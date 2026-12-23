@@ -50,7 +50,7 @@ window.addEventListener("message", event => {
   if (event.source !== window.parent) return;
   const data = event.data || {};
   if (data.type === "smt-native-gps-ready") {
-    if (!/^https?:\\/\\/localhost(?::\\d+)?$/.test(event.origin)) return;
+    if (!/^https?:\/\/localhost(?::\d+)?$/.test(event.origin)) return;
     nativeParentOrigin = event.origin;
     nativeApp = true;
     if (activeStudents.size > 0) notifyNativeGps("start");
