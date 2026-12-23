@@ -287,6 +287,9 @@ jobs:
           const frame = document.getElementById("driverPortal");
           const notice = document.getElementById("nativeGpsNotice");
           frame.src = portalOrigin + "/";
+          frame.addEventListener("load", () => {
+            frame.contentWindow?.postMessage({ type: "smt-native-gps-ready" }, portalOrigin);
+          });
           let watcherId = null;
           let session = null;
           let writing = false;
