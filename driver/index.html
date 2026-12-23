@@ -158,45 +158,43 @@ async function loadDriverTransportServices(){
   return;
  }
  try{
-  const snap=await getDocs(query(collection(db,'transport_services'),
-   where('schoolId','==',driverProfile.schoolId),
-   where('driverUid','==',auth.currentUser.uid)));
+  const snap=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',driverProfile.schoolId),where('driverUid','==',auth.currentUser.uid)));
   const services=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false);
   if(!services.length){
-   const p=document.createElement('p');p.className='muted';
-   p.textContent='No active carpool or private-car service is assigned to you yet. Ask School Management to assign your driver account to the service.';
+   const p=document.createElement('p');p.className='muted';p.textContent='No active carpool or private-car service is assigned to you yet. Ask School Management to assign your driver account to the service.';
    box.append(p);status.textContent='No active assigned services found.';return;
   }
   for(const service of services){
    const card=document.createElement('article');
    card.style.cssText='border:1px solid #dce5ee;border-radius:12px;padding:14px;margin:10px 0;background:#fbfdff';
-   const heading=document.createElement('h3');
-   heading.textContent=(service.serviceType==='carpool'?'Carpool':'Private-car service')+' — '+(service.name||'Assigned transport');
-   card.append(heading);
-   const details=[
-    ['Route',service.route],['Vehicle',service.vehicle],['Registration',service.registration],
-    ['Passenger seats',service.seats],['Driver',service.driverName||driverProfile.name],
-    ['Driver phone',service.driverPhone||driverProfile.phone],['Pickup point',service.pickupPoint],
-    ['Drop-off point',service.dropoffPoint],['Departure time',service.departureTime],
-    ['Fee per student',service.feePerStudent!=null?'KSh '+Number(service.feePerStudent).toLocaleString():'']
-   ];
+   const heading=document.createElement('h3');heading.textContent=(service.serviceType==='carpool'?'Carpool':'Private-car service')+' — '+(service.name||'Assigned transport');card.append(heading);
+   const details=[['Route',service.route],['Vehicle',service.vehicle],['Registration',service.registration],['Passenger seats',service.seats],['Driver',service.driverName||driverProfile.name],['Driver phone',service.driverPhone||driverProfile.phone],['Pickup point',service.pickupPoint],['Drop-off point',service.dropoffPoint],['Departure time',service.departureTime],['Fee per student',service.feePerStudent!=null?'KSh '+Number(service.feePerStudent).toLocaleString():'']];
    const grid=document.createElement('div');grid.className='grid';
-   for(const [label,value] of details){
-    if(value===undefined||value===null||String(value).trim()==='')continue;
-    const p=document.createElement('p');const strong=document.createElement('strong');
-    strong.textContent=label+': ';p.append(strong,document.createTextNode(String(value)));grid.append(p);
-   }
+   for(const [label,value] of details){if(value===undefined||value===null||String(value).trim()==='')continue;const p=document.createElement('p');const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(String(value)));grid.append(p)}
    card.append(grid);
-   const studentHeading=document.createElement('h4');studentHeading.textContent='Students travelling on this service';card.append(studentHeading);
-   const students=document.createElement('p');students.textContent=Array.isArray(service.studentNames)&&service.studentNames.length?service.studentNames.join(', '):'Student list not supplied by School Management.';
-   card.append(students);
+   const studentHeading=document.createElement('h4');studentHeading.textContent='Students to pick up';card.append(studentHeading);
+   const list=document.createElement('div');list.className='service-student-list';list.style.cssText='display:grid;gap:8px';
+   const ids=Array.isArray(service.studentIds)?[...new Set(service.studentIds.filter(id=>typeof id==='string'&&id.trim()))]:[];
+   const studentSnaps=await Promise.all(ids.map(id=>getDoc(doc(db,'Students',id))));
+   const serviceStudents=studentSnaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()})).filter(s=>s.schoolId===driverProfile.schoolId);
+   if(!serviceStudents.length){const p=document.createElement('p');p.className='muted';p.textContent=Array.isArray(service.studentNames)&&service.studentNames.length?service.studentNames.join(', '):'No students have been assigned to this service.';list.append(p)}
+   for(const student of serviceStudents){
+    const name=student.name||student.fullName||student.studentName||student.id;
+    const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid #e2e8f0;border-radius:9px;padding:9px';
+    const label=document.createElement('strong');label.textContent=name;row.append(label);
+    const actions=document.createElement('div');actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+    for(const [state,caption,cls] of [['picked','✓ Picked','yes'],['absent','✗ Absent','no'],['dropped','↓ Dropped','dropped']]){
+     const button=document.createElement('button');button.type='button';button.textContent=caption;button.className=cls;button.style.width='auto';button.onclick=async()=>{button.disabled=true;try{await savePickup(student,state,service);row.dataset.status=state;label.textContent=name+' — '+(state==='picked'?'Picked up':state==='absent'?'Absent':'Dropped')}finally{button.disabled=false}};actions.append(button);
+    }
+    row.append(actions);list.append(row);
+   }
+   card.append(list);
+   const endButton=document.createElement('button');endButton.type='button';endButton.className='no';endButton.textContent='End carpool journey & stop GPS';endButton.style.marginTop='12px';
+   endButton.onclick=async()=>{if(!confirm('End the '+(service.name||'carpool')+' journey and stop GPS tracking for its students?'))return;endButton.disabled=true;try{await eventRecord('trip-ended',{transportServiceId:service.id,transportServiceName:service.name||'',tripName:service.route||service.name||''});window.dispatchEvent(new CustomEvent('student-movement:gps',{detail:{action:'end-trip',transportServiceId:service.id}}));status.textContent='Carpool journey ended. GPS tracking stopped.'}catch(error){status.textContent='Could not end carpool journey: '+error.message;endButton.disabled=false}};card.append(endButton);
    box.append(card);
   }
-  status.textContent=services.length+' active assigned transport service(s) loaded.';
- }catch(error){
-  box.textContent='Could not load your assigned transport services: '+(error.code||error.message);
-  status.textContent='Check that School Management assigned this service to your signed-in driver account.';
- }
+  status.textContent=services.length+' active assigned transport service(s) loaded. Mark each student Picked to start GPS; mark Dropped or end the journey to stop GPS.';
+ }catch(error){box.textContent='Could not load your assigned transport services: '+(error.code||error.message);status.textContent='Check that School Management assigned this service to your signed-in driver account.'}
 }
 $('refreshAssignedTransport').onclick=loadDriverTransportServices;
 function updateTripCount(){$('tripCount').textContent=selectedStudents.size+' / 53 students selected';$('startTrip').disabled=!!activeTrip||selectedStudents.size===0||selectedStudents.size>53;$('endTrip').disabled=!activeTrip}
@@ -206,7 +204,7 @@ $('startTrip').onclick=async()=>{if(activeTrip){msg('studentMsg','End the curren
 $('endTrip').onclick=async()=>{if(!activeTrip)return;if(!confirm('End trip '+activeTrip.tripId+' now? This will stop automatic GPS tracking for this trip.'))return;const button=$('endTrip');button.disabled=true;try{await eventRecord('trip-ended',{tripId:activeTrip.tripId,tripName:activeTrip.tripName,tripSize:activeTrip.studentCount,tripStartedAt:activeTrip.startedAt,endedAt:serverTimestamp()});window.dispatchEvent(new CustomEvent('student-movement:gps',{detail:{action:'end-trip'}}));const ended=activeTrip;activeTrip=null;msg('studentMsg','Trip '+ended.tripId+' ended successfully. GPS tracking for this trip has been stopped.');}catch(e){msg('studentMsg','Could not end trip: '+e.message);button.disabled=false}finally{updateTripCount()}};
 function renderStudents(){const gpsSelect=$('gpsStudent');if(gpsSelect){const selected=gpsSelect.value;gpsSelect.innerHTML='<option value="">Select child for parent live map</option>';for(const s of roster){const o=document.createElement('option');o.value=s.id;o.textContent=s.name||s.fullName||s.studentName||s.id;gpsSelect.append(o)}gpsSelect.value=selected}const term=$('search').value.toLowerCase();const rows=roster.filter(s=>(s.name||s.fullName||s.id).toLowerCase().includes(term)||s.id.toLowerCase().includes(term));$('students').innerHTML=rows.length?'':'<p class="muted">No students found. Add student documents to the existing Students collection in Firestore.</p>';for(const s of rows){const name=s.name||s.fullName||s.studentName||s.id;const row=document.createElement('div');row.className='student';const main=document.createElement('div');main.className='student-main';const check=document.createElement('input');check.type='checkbox';check.className='student-select';check.checked=selectedStudents.has(s.id);check.disabled=!check.checked&&selectedStudents.size>=53;check.setAttribute('aria-label','Select '+name+' for trip');check.onchange=()=>{if(check.checked){if(selectedStudents.size>=53){check.checked=false;msg('studentMsg','Maximum 53 students per trip.');return}selectedStudents.add(s.id)}else selectedStudents.delete(s.id);updateTripCount();renderStudents()};const label=document.createElement('div');label.innerHTML='<strong></strong><div class="muted small"></div>';label.querySelector('strong').textContent=name;label.querySelector('.muted').textContent='ID: '+s.id+(s.phone?' • '+s.phone:'');const actions=document.createElement('div');actions.className='actions';for(const [status,txt,cls] of [['picked','✓ Picked','yes'],['absent','✗ Absent','no'],['dropped','↓ Dropped','dropped']]){const b=document.createElement('button');b.textContent=txt;b.className=cls;b.onclick=()=>savePickup(s,status);actions.append(b)}main.append(check,label);row.append(main,actions);$('students').append(row)}updateTripCount()}
 $('search').oninput=renderStudents;
-async function savePickup(s,status){try{const name=s.name||s.fullName||s.studentName||s.id;const data={studentId:s.id,studentName:name,status,driverUid:auth.currentUser.uid,...driverSnapshot(),vehicle:(driverProfile?.vehicle||'')||driverProfile?.vehicle||'',route:(driverProfile?.route||''),trip:$('trip').value.trim(),createdAt:serverTimestamp()};await addDoc(collection(db,'pickup_records'),data);await notifyParentMovement({id:s.id,name},status);await eventRecord('student-'+status,{studentId:s.id,studentName:name});if(status==='picked'||status==='dropped')window.dispatchEvent(new CustomEvent('student-movement:gps',{detail:{action:status,studentId:s.id,studentName:name}}));msg('studentMsg',name+': '+(status==='picked'?'picked up ✓':status==='absent'?'marked absent ✗':'safely dropped ↓')+' — saved.');await loadRecent()}catch(e){msg('studentMsg','Save failed: '+e.message)}}
+async function savePickup(s,status,service=null){try{const name=s.name||s.fullName||s.studentName||s.id;const tripName=service?.route||service?.name||$('trip').value.trim();const data={studentId:s.id,studentName:name,status,driverUid:auth.currentUser.uid,...driverSnapshot(),vehicle:(service?.vehicle||driverProfile?.vehicle||''),route:(service?.route||driverProfile?.route||''),trip:tripName,createdAt:serverTimestamp(),...(service?{transportServiceId:service.id,transportServiceName:service.name||''}:{})};await addDoc(collection(db,'pickup_records'),data);await notifyParentMovement({id:s.id,name},status);await eventRecord('student-'+status,{studentId:s.id,studentName:name,...(service?{transportServiceId:service.id,transportServiceName:service.name||'',tripName}:{})});if(status==='picked'||status==='dropped')window.dispatchEvent(new CustomEvent('student-movement:gps',{detail:{action:status,studentId:s.id,studentName:name,transportServiceId:service?.id||null}}));msg('studentMsg',name+': '+(status==='picked'?'picked up ✓ — GPS started':status==='absent'?'marked absent ✗':'safely dropped ↓')+' — saved.');await loadRecent()}catch(e){msg('studentMsg','Save failed: '+e.message)}}
 async function loadRecent(){try{const q=query(collection(db,'movement_history'),where('driverUid','==',auth.currentUser.uid),where('schoolId','==',driverProfile.schoolId),limit(50));const snap=await getDocs(q);const rows=snap.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,8);$('recent').innerHTML='';rows.forEach(x=>{const p=document.createElement('p');p.textContent=(x.type||'Activity')+' • '+(x.studentName||x.route||'')+' • '+(x.createdAt?.toDate().toLocaleString()||'just now');$('recent').append(p)});if(!rows.length)$('recent').textContent='No movement recorded yet.'}catch(e){$('recent').textContent=e.message}}
 </script>
 <script type="module" src="./gps.js?v=20261216-2"></script></body></html>
