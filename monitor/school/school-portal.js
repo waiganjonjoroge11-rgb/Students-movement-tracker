@@ -229,7 +229,7 @@ function loadPickupGoogleMaps(){
  pickupGoogleMapsPromise=new Promise((resolve,reject)=>{
   window.initStudentPickupGoogleMap=()=>resolve();
   const script=document.createElement('script');
-  script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(GOOGLE_MAPS_DEMO_KEY)+'&callback=initStudentPickupGoogleMap&loading=async&v=weekly';
+  script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(GOOGLE_MAPS_DEMO_KEY)+'&libraries=places&callback=initStudentPickupGoogleMap&loading=async&v=weekly';
   script.async=true;script.defer=true;
   script.onerror=()=>reject(new Error('Google Maps could not load. Check the Demo Key and internet connection.'));
   document.head.appendChild(script);
@@ -250,17 +250,29 @@ async function ensurePickupPinMap(){
     mapTypeControl:true,mapTypeControlOptions:{mapTypeIds:[google.maps.MapTypeId.ROADMAP,google.maps.MapTypeId.SATELLITE,google.maps.MapTypeId.HYBRID,google.maps.MapTypeId.TERRAIN]},
     streetViewControl:false,fullscreenControl:true
    });
-   pickupPinMap.addListener('click',event=>{
-    if(!event.latLng)return;
-    showPickupPinCoordinates(event.latLng);
-    if(pickupPinMarker)pickupPinMarker.setPosition(event.latLng);
+   const placeMarker=position=>{
+    showPickupPinCoordinates(position);
+    if(pickupPinMarker)pickupPinMarker.setPosition(position);
     else{
-     pickupPinMarker=new google.maps.Marker({map:pickupPinMap,position:event.latLng,draggable:true,title:'Student pickup point'});
+     pickupPinMarker=new google.maps.Marker({map:pickupPinMap,position,draggable:true,title:'Student pickup point'});
      pickupPinMarker.addListener('dragend',e=>{if(e.latLng)showPickupPinCoordinates(e.latLng)});
     }
-   });
+   };
+   pickupPinMap.addListener('click',event=>{if(event.latLng)placeMarker(event.latLng)});
+   const searchInput=$('pickupPlaceSearch');
+   if(searchInput&&google.maps.places?.Autocomplete){
+    const autocomplete=new google.maps.places.Autocomplete(searchInput,{fields:['geometry','name','formatted_address']});
+    autocomplete.bindTo('bounds',pickupPinMap);
+    autocomplete.addListener('place_changed',()=>{
+     const place=autocomplete.getPlace();
+     if(!place.geometry?.location){status('pickupPinStatus','Choose a suggested place with a map location, or tap the map to set the pin.');return}
+     pickupPinMap.panTo(place.geometry.location);pickupPinMap.setZoom(16);placeMarker(place.geometry.location);
+     $('pickupPinInstructions').value=[place.name,place.formatted_address].filter(Boolean).join(' — ');
+     status('pickupPinStatus','Place found. Confirm the pin, or drag it to the exact pickup entrance before sending.');
+    });
+   }
   }else google.maps.event.trigger(pickupPinMap,'resize');
-  $('pickupPinStatus').textContent='Google Maps ready. Choose Roadmap or Satellite, then tap to place the pin. You can drag the pin to fine-tune it.';
+  $('pickupPinStatus').textContent='Google Maps ready. Search for a place or tap the map to set the pin. Drag the pin to fine-tune it.';
  }catch(error){
   console.error('Google pickup map failed:',error);
   status('pickupPinStatus','Google Map could not load: '+(error.message||error)+'. Check that the Maps Demo Key is active.');
