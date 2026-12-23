@@ -289,7 +289,8 @@ $('pickupPinForm').onsubmit=async event=>{
  const {latitude,longitude}=pickupPinCoordinates;
  const locationUrl='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(latitude+','+longitude);
  const timeText=pickupTime?' Pickup time: '+pickupTime+'.':'';
- const studentText=studentNames.length?' Students to pick: '+studentNames.join(', ')+'.':' Students to pick: not specified.';\n  const phoneText=pickupPhone?' Pickup contact phone: '+pickupPhone+'.':'';\n  const message='Student pickup location: '+instructions+'.'+studentText+phoneText+timeText+' Open the pickup pin in Google Maps to navigate.';
+ const studentText=studentNames.length?' Students to pick: '+studentNames.join(', ')+'.':' Students to pick: not specified.';
+  const phoneText=pickupPhone?' Pickup contact phone: '+pickupPhone+'.':'';\n  const message='Student pickup location: '+instructions+'.'+studentText+phoneText+timeText+' Open the pickup pin in Google Maps to navigate.';
  button.disabled=true;status('pickupPinStatus','Sending pickup pin to '+(driver.name||driver.email||'driver')+'…');
  try{
   await addDoc(collection(db,'school_driver_notifications'),{
