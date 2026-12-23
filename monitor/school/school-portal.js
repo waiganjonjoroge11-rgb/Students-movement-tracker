@@ -263,12 +263,37 @@ async function ensurePickupPinMap(){
    if(searchInput&&google.maps.places?.Autocomplete){
     const autocomplete=new google.maps.places.Autocomplete(searchInput,{fields:['geometry','name','formatted_address']});
     autocomplete.bindTo('bounds',pickupPinMap);
+    const showFoundPlace=(location,name)=>{
+     pickupPinMap.panTo(location);pickupPinMap.setZoom(17);placeMarker(location);
+     $('pickupPinInstructions').value=name||searchInput.value.trim();
+     status('pickupPinStatus','Map moved to '+(name||searchInput.value.trim())+'. Confirm the pin or drag it to the exact pickup entrance.');
+    };
     autocomplete.addListener('place_changed',()=>{
      const place=autocomplete.getPlace();
-     if(!place.geometry?.location){status('pickupPinStatus','Choose a suggested place with a map location, or tap the map to set the pin.');return}
-     pickupPinMap.panTo(place.geometry.location);pickupPinMap.setZoom(16);placeMarker(place.geometry.location);
-     $('pickupPinInstructions').value=[place.name,place.formatted_address].filter(Boolean).join(' — ');
-     status('pickupPinStatus','Place found. Confirm the pin, or drag it to the exact pickup entrance before sending.');
+     if(!place.geometry?.location){status('pickupPinStatus','Choose a suggested place with a map location, or tap Find on map.');return}
+     showFoundPlace(place.geometry.location,[place.name,place.formatted_address].filter(Boolean).join(' — '));
+    });
+    const findTypedPlace=()=>{
+     const searchText=searchInput.value.trim();
+     if(!searchText){status('pickupPinStatus','Type a place name first.');searchInput.focus();return}
+     status('pickupPinStatus','Finding '+searchText+' on the map…');
+     const geocoder=new google.maps.Geocoder();
+     geocoder.geocode({address:searchText,region:'ke'},(results,resultStatus)=>{
+      if(resultStatus==='OK'&&results?.[0]?.geometry?.location){
+       const result=results[0];
+       showFoundPlace(result.geometry.location,result.formatted_address||searchText);
+      }else{
+       status('pickupPinStatus','Could not find "'+searchText+'". Choose a suggested result or try a more specific place name.');
+      }
+     });
+    };
+    const findButton=$('findPickupPlace');
+    if(findButton)findButton.addEventListener('click',findTypedPlace);
+    searchInput.addEventListener('keydown',event=>{
+     if(event.key==='Enter'){
+      event.preventDefault();
+      findTypedPlace();
+     }
     });
    }
   }else google.maps.event.trigger(pickupPinMap,'resize');
