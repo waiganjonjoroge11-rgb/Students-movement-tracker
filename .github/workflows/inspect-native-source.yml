@@ -1,0 +1,32 @@
+name: Export bundled Android source for maintenance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip'
+      - '.github/workflows/inspect-native-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract native Android source
+        run: |
+          mkdir -p native-source
+          unzip -q 'Student-Movement-Tracker-Android-FIXED-BUILD(1).zip' -d /tmp/native
+          if [ -d /tmp/native/student-movement-tracker ]; then
+            cp -a /tmp/native/student-movement-tracker/. native-source/
+          else
+            cp -a /tmp/native/. native-source/
+          fi
+          echo "Extracted source inventory:"
+          find native-source -maxdepth 5 -type f | sort | head -300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-android-source-inspection
+          path: native-source/
+          if-no-files-found: error
+          retention-days: 2
