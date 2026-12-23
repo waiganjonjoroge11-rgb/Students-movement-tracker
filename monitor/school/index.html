@@ -30,7 +30,7 @@
 <p class="muted">Choose a driver, search by place name (school, estate, road or landmark), select a result, then drag the pin to the exact pickup point. You can also tap the map to place it manually. The driver receives a Google Maps navigation link in School messages.</p>
 <form id="pickupPinForm">
 <label style="display:block;margin:8px 0">Assigned driver<select id="pickupPinDriver" required style="display:block;width:100%;margin-top:5px"><option value="">Choose a driver</option></select></label>
-<label style="display:block;margin:8px 0">Search place name<input id="pickupPlaceSearch" type="search" autocomplete="off" placeholder="Search school, estate, road or landmark" style="display:block;width:100%;margin-top:5px;padding:11px;border:1px solid #bdcbd8;border-radius:8px;font:inherit"></label><div id="pickupPinMap" style="height:300px;width:100%;border-radius:10px;margin:10px 0;background:#e9eef3"></div>
+<label style="display:block;margin:8px 0">Search place name<input id="pickupPlaceSearch" type="search" autocomplete="off" placeholder="Search school, estate, road or landmark" style="display:block;width:100%;margin-top:5px;padding:11px;border:1px solid #bdcbd8;border-radius:8px;font:inherit"></label><button type="button" id="findPickupPlace" style="margin:0 0 10px;background:#18794e">Find on map</button><div id="pickupPinMap" style="height:300px;width:100%;border-radius:10px;margin:10px 0;background:#e9eef3"></div>
 <p id="pickupPinCoordinates" class="muted" aria-live="polite">Tap the map to place a pickup pin.</p>
 <label style="display:block;margin:8px 0">Pickup instructions<textarea id="pickupPinInstructions" maxlength="500" rows="3" placeholder="Example: Pick students at the main gate beside the security office." required style="display:block;width:100%;font:inherit;padding:11px;border:1px solid #bdcbd8;border-radius:8px"></textarea></label>
 <label style="display:block;margin:8px 0">Pickup time (optional)<input id="pickupPinTime" type="time" style="display:block;margin-top:5px"></label>
@@ -63,4 +63,4 @@ window.__schoolPortalWatchdog=setTimeout(function(){if(!window.__schoolPortalSta
 </script>
 <script>
 </script>
-<script type="module" src="./school-portal.bundle.js?v=carpool-edit-20261217-1"></script></body></html>
+<script type="module" src="./school-portal.bundle.js?v=pickup-place-direct-search-20261223-1"></script></body></html>
