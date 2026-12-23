@@ -27,7 +27,7 @@
 <div class="panel" id="driverNotificationsPanel"><h2>🔔 Driver notifications</h2><p class="muted">Send instructions and updates to drivers registered under this school. Only the selected driver can read the message.</p><form id="driverNotificationForm" class="grid"><select id="notificationDriver" required><option value="">Choose a driver</option><option value="__all__">All drivers in this school</option></select><input id="notificationTitle" maxlength="100" placeholder="Notification title" required><textarea id="notificationMessage" maxlength="1000" rows="3" placeholder="Write your message to the driver" required style="font:inherit;padding:11px;border:1px solid #bdcbd8;border-radius:8px"></textarea><button type="submit">Send notification</button></form><div id="driverNotificationStatus" class="status" role="status" aria-live="polite"></div>
 <div class="panel" id="pickupPinPanel" style="border:2px solid #145b91;margin-top:14px">
 <h3>📍 Send pickup location pin to driver</h3>
-<p class="muted">Choose one driver, tap the map to place the exact student pickup point, then send it. The driver receives a Google Maps navigation link in School messages.</p>
+<p class="muted">Choose one driver, switch between Roadmap and Satellite, tap the Google map to place the exact student pickup point, then drag the pin to fine-tune it. The driver receives a Google Maps navigation link in School messages.</p>
 <form id="pickupPinForm">
 <label style="display:block;margin:8px 0">Assigned driver<select id="pickupPinDriver" required style="display:block;width:100%;margin-top:5px"><option value="">Choose a driver</option></select></label>
 <div id="pickupPinMap" style="height:300px;width:100%;border-radius:10px;margin:10px 0;background:#e9eef3"></div>
