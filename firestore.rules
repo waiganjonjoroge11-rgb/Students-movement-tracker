@@ -28,6 +28,13 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/Students/$(studentId))
           && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId == profile().schoolId
           && get(/databases/$(database)/documents/Students/$(studentId)).data.assignedDriverUid == request.auth.uid)
+        || (isDriver()
+          && request.resource.data.transportServiceId is string
+          && exists(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId))
+          && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.schoolId == profile().schoolId
+          && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.driverUid == request.auth.uid
+          && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.studentIds is list
+          && studentId in get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.studentIds)
         || (isChildMinder()
           && exists(/databases/$(database)/documents/Students/$(studentId))
           && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId == profile().schoolId
