@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: firebase-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   deploy-hosting:
     name: Deploy all four web portals
@@ -100,7 +104,14 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Deploy Firestore security rules
-        run: firebase deploy --only firestore:rules,firestore:indexes --project student-movement-tracker --non-interactive
+        run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
+
+      - name: Deploy Firestore query indexes
+        continue-on-error: true
+        run: |
+          if ! firebase deploy --only firestore:indexes --project student-movement-tracker --non-interactive; then
+            echo "::warning::Firestore rules were deployed, but composite indexes were not. Grant roles/datastore.indexAdmin to firebase-adminsdk-fbsvc@student-movement-tracker.iam.gserviceaccount.com and rerun this workflow. See FIRESTORE_INDEX_SETUP.md."
+          fi
 
   deploy-functions:
     name: Deploy SMS Cloud Function
