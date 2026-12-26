@@ -263,7 +263,7 @@ jobs:
         if: matrix.label == 'Driver' || matrix.label == 'Child Minder'
         working-directory: native-app
         run: |
-          cat > dist/index.html <<'HTML'
+          cat > index.html <<'HTML'
           <!doctype html>
           <html lang="en">
           <head>
