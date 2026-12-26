@@ -140,7 +140,7 @@ jobs:
           # The archived starter app contains a generic self-registration screen, which
           # is not an administrator interface and must never be shipped as the Admin app.
           if [ "$APP_ROLE" = "Admin" ]; then
-            cat > index.html <<'HTML'
+            cat > dist/index.html <<'HTML'
           <!doctype html>
           <html lang="en">
           <head>
