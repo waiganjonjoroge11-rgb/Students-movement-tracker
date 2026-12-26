@@ -29,6 +29,22 @@
 </script>
 <script type="module">
 window.__driverModuleStarted=true;
+const childMinderMode=new URLSearchParams(location.search).get('appRole')==='child_minder';
+if(childMinderMode){
+ document.title='Child Minder • Student Movement Tracker';
+ const brand=document.querySelector('.top strong');if(brand)brand.textContent='Student Movement • Child Minder';
+ const tagline=document.querySelector('.top .small');if(tagline)tagline.textContent='Assigned children • safe pickup & handover';
+ const loginTitle=document.querySelector('#login h2');if(loginTitle)loginTitle.textContent='Child Minder sign in';
+ const loginHelp=document.querySelector('#login .muted');if(loginHelp)loginHelp.textContent='Sign in with the child minder account created by your school. Accounts are managed by School Management.';
+ const email=document.getElementById('email');if(email)email.placeholder='Child minder email address';
+ const profileTitle=document.querySelector('#app > .panel h2');if(profileTitle)profileTitle.textContent='My child minder profile';
+ const pickupTitle=document.querySelector('#app > .panel:nth-of-type(5) h2');if(pickupTitle)pickupTitle.textContent='Assigned children & pickup register';
+ const servicePanel=document.getElementById('assignedTransportPanel');if(servicePanel)servicePanel.classList.add('hidden');
+ const gpsTitle=document.querySelector('#gpsTrackingPanel h2');if(gpsTitle)gpsTitle.textContent='📍 Child movement GPS tracking';
+ const gpsText=document.querySelector('#gpsTrackingPanel > p');if(gpsText)gpsText.textContent='GPS starts when an assigned child is picked up and continues until all assigned children are safely dropped off.';
+ const photoTitle=document.querySelector('#driverSchoolPhotoPanel h2');if(photoTitle)photoTitle.textContent='📷 Send update to School Management';
+}
+
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore,collection,addDoc,getDocs,query,limit,serverTimestamp,where,doc,getDoc,updateDoc,setDoc,writeBatch,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
@@ -80,7 +96,7 @@ onAuthStateChanged(auth,async user=>{
   const profileSnap=await getDoc(doc(db,'users',user.uid));
   if(!profileSnap.exists()){await signOut(auth);msg('loginMsg','Your Firebase login exists, but no profile was found. Ask School Management to register this email as a driver or child minder.');return}
   const profileData=profileSnap.data(),role=String(profileData.role||'').trim().toLowerCase();
-  if(!['driver','child_minder','admin'].includes(role)){await signOut(auth);msg('loginMsg','This account is not assigned a driver or child minder role. Ask School Management to check the account role.');return}
+  if(childMinderMode&&role!=='child_minder'){await signOut(auth);msg('loginMsg','This is the Child Minder app. Sign in with the child minder account assigned to you by School Management.');return}if(!childMinderMode&&!['driver','child_minder','admin'].includes(role)){await signOut(auth);msg('loginMsg','This account is not assigned a driver or child minder role. Ask School Management to check the account role.');return}
   if(profileData.active===false){await signOut(auth);msg('loginMsg','This account is inactive. Contact School Management to reactivate it.');return}
   driverProfile={uid:user.uid,...profileData,role};
   renderDriverProfile();
