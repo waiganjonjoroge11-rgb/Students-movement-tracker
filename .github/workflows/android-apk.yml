@@ -266,7 +266,7 @@ jobs:
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
             <meta name="theme-color" content="#102f4e">
-            <title>Student Movement Tracker — Driver</title>
+            <title>Student Movement Tracker — ${{ matrix.label }}</title>
             <style>
               html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff}
               iframe{border:0;width:100%;height:100%;display:block}
@@ -285,9 +285,10 @@ jobs:
 
           const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
           const portalOrigin = "https://student-movement-driver.web.app";
+          const childMinderApp = "${{ matrix.label }}" === "Child Minder";
           const frame = document.getElementById("driverPortal");
           const notice = document.getElementById("nativeGpsNotice");
-          frame.src = portalOrigin + "/";
+          frame.src = portalOrigin + (childMinderApp ? "/?appRole=child_minder" : "/");
           frame.addEventListener("load", () => {
             frame.contentWindow?.postMessage({ type: "smt-native-gps-ready" }, portalOrigin);
           });
