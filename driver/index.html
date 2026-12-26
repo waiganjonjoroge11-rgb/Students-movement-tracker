@@ -176,12 +176,14 @@ async function loadDriverTransportServices(){
    const list=document.createElement('div');list.className='service-student-list';list.style.cssText='display:grid;gap:8px';
    const ids=Array.isArray(service.studentIds)?[...new Set(service.studentIds.filter(id=>typeof id==='string'&&id.trim()))]:[];
    const names=Array.isArray(service.studentNames)?service.studentNames:[];
-   const serviceStudents=ids.map((id,index)=>({id,name:names[index]||id}));
+   const serviceStudents=ids.map((id,index)=>{const registered=roster.find(s=>s.id===id)||{};return {...registered,id,name:names[index]||registered.name||registered.fullName||registered.studentName||id,contact:registered.phone||registered.phoneNumber||registered.parentContact||registered.parentPhone||registered.mobile||''}});
    if(!serviceStudents.length){const p=document.createElement('p');p.className='muted';p.textContent=Array.isArray(service.studentNames)&&service.studentNames.length?service.studentNames.join(', '):'No students have been assigned to this service.';list.append(p)}
    for(const student of serviceStudents){
     const name=student.name||student.fullName||student.studentName||student.id;
     const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid #e2e8f0;border-radius:9px;padding:9px';
-    const label=document.createElement('strong');label.textContent=name;row.append(label);
+    const identity=document.createElement('div');identity.style.cssText='display:grid;gap:3px;min-width:150px';
+    const label=document.createElement('strong');label.textContent=name;identity.append(label);
+    const contact=document.createElement('span');contact.className='muted small';contact.textContent=student.contact?'Contact: '+student.contact:'Contact number not saved';identity.append(contact);row.append(identity);
     const actions=document.createElement('div');actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
     for(const [state,caption,cls] of [['picked','✓ Picked','yes'],['absent','✗ Absent','no'],['dropped','↓ Dropped','dropped']]){
      const button=document.createElement('button');button.type='button';button.textContent=caption;button.className=cls;button.style.width='auto';button.onclick=async()=>{button.disabled=true;try{await savePickup(student,state,service);row.dataset.status=state;label.textContent=name+' — '+(state==='picked'?'Picked up':state==='absent'?'Absent':'Dropped')}finally{button.disabled=false}};actions.append(button);
