@@ -27,7 +27,8 @@ service cloud.firestore {
       return (isDriver()
           && exists(/databases/$(database)/documents/Students/$(studentId))
           && get(/databases/$(database)/documents/Students/$(studentId)).data.schoolId == profile().schoolId
-          && get(/databases/$(database)/documents/Students/$(studentId)).data.assignedDriverUid == request.auth.uid)
+          && (get(/databases/$(database)/documents/Students/$(studentId)).data.assignedDriverUid == request.auth.uid
+            || get(/databases/$(database)/documents/Students/$(studentId)).data.driverUid == request.auth.uid))
         || (isDriver()
           && request.resource.data.transportServiceId is string
           && exists(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId))
