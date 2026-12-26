@@ -292,7 +292,8 @@ jobs:
           const childMinderApp = "${{ matrix.label }}" === "Child Minder";
           const frame = document.getElementById("driverPortal");
           const notice = document.getElementById("nativeGpsNotice");
-          frame.src = portalOrigin + (childMinderApp ? "/?appRole=child_minder" : "/");
+          const portalVersion = "${{ github.run_number }}";
+          frame.src = portalOrigin + (childMinderApp ? "/?appRole=child_minder&apkVersion=" + portalVersion : "/?apkVersion=" + portalVersion);
           frame.addEventListener("load", () => {
             frame.contentWindow?.postMessage({ type: "smt-native-gps-ready" }, portalOrigin);
           });
