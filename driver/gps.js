@@ -23,6 +23,42 @@ let lastSpeedSample = null;
 let saving = false;
 let pendingPosition = null;
 const activeStudents = new Map();
+const ACTIVE_SESSION_KEY = "smt-driver-active-session-v1";
+function persistActiveSession() {
+  try {
+    if (!currentUser || activeStudents.size === 0) {
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
+      return;
+    }
+    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({
+      uid: currentUser.uid,
+      students: [...activeStudents.entries()],
+      trackingSessionId,
+      trackingStartedAt
+    }));
+  } catch (error) {
+    console.warn("Could not persist active GPS session:", error);
+  }
+}
+function restoreActiveSession(uid) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACTIVE_SESSION_KEY) || "null");
+    if (!saved || saved.uid !== uid || !Array.isArray(saved.students)) return false;
+    for (const entry of saved.students) {
+      if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string") {
+        activeStudents.set(entry[0], entry[1]);
+      }
+    }
+    if (!activeStudents.size) return false;
+    trackingSessionId = typeof saved.trackingSessionId === "string" ? saved.trackingSessionId : null;
+    trackingStartedAt = typeof saved.trackingStartedAt === "string" ? saved.trackingStartedAt : null;
+    return true;
+  } catch (error) {
+    console.warn("Could not restore active GPS session:", error);
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
+    return false;
+  }
+}
 let nativeApp = false;
 let nativeParentOrigin = "";
 
@@ -257,6 +293,7 @@ function handleStudentMovement(event) {
   if (detail.action === "end-trip") {
     notifyNativeGps("stop");
     activeStudents.clear();
+    persistActiveSession();
     pendingPosition = null;
     trackingSessionId = null;
     trackingStartedAt = null;
@@ -267,6 +304,7 @@ function handleStudentMovement(event) {
   if (!studentId) return;
   if (detail.action === "picked") {
     activeStudents.set(studentId, detail.studentName || studentId);
+    persistActiveSession();
     if (activeStudents.size === 1) startGpsWatch();
     else {
       if (nativeApp) notifyNativeGps("start");
@@ -274,6 +312,7 @@ function handleStudentMovement(event) {
     }
   } else if (detail.action === "dropped") {
     activeStudents.delete(studentId);
+    persistActiveSession();
     if (nativeApp) notifyNativeGps(activeStudents.size === 0 ? "stop" : "start");
     if (activeStudents.size === 0) {
       pendingPosition = null;
@@ -310,6 +349,8 @@ onIdTokenChanged(auth, user => {
 });
 
 onAuthStateChanged(auth, async user => {
+  const previousUid = currentUser?.uid || null;
+  if (previousUid && user?.uid !== previousUid) localStorage.removeItem(ACTIVE_SESSION_KEY);
   currentUser = user;
   driverProfile = null;
   activeStudents.clear();
@@ -318,7 +359,10 @@ onAuthStateChanged(auth, async user => {
   trackingStartedAt = null;
   lastSpeedSample = null;
   stopGpsWatch(user ? "Verifying driver account…" : "Sign in to enable GPS tracking.");
-  if (!user) return;
+  if (!user) {
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
+    return;
+  }
   try {
     const snap = await getDoc(doc(db, "users", user.uid));
     driverProfile = snap.exists() ? snap.data() : null;
@@ -326,7 +370,10 @@ onAuthStateChanged(auth, async user => {
       setStatus("This account is not an active driver or child minder assigned to a school. GPS is unavailable.");
       stopGpsWatch(null);
     } else {
-      setStatus("GPS is ready. It starts automatically when a student is picked up.");
+      const restored = restoreActiveSession(user.uid);
+      setStatus(restored
+        ? "Restored active journey. Reconnecting GPS for " + activeStudents.size + " student(s)…"
+        : "GPS is ready. It starts automatically when a student is picked up.");
       if (activeStudents.size > 0) startGpsWatch();
     }
   } catch (error) {
