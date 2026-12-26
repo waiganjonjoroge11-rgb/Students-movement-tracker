@@ -100,7 +100,7 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Deploy Firestore security rules
-        run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
+        run: firebase deploy --only firestore:rules,firestore:indexes --project student-movement-tracker --non-interactive
 
   deploy-functions:
     name: Deploy SMS Cloud Function
