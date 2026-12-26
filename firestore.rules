@@ -64,7 +64,7 @@ service cloud.firestore {
         || (isSchoolManager() && resource.data.schoolId == mySchoolId()
           && request.resource.data.schoolId == resource.data.schoolId
           && request.resource.data.role == resource.data.role)
-        || (signedIn() && request.auth.uid == uid && resource.data.role == 'driver'
+        || (signedIn() && request.auth.uid == uid && resource.data.role in ['driver', 'child_minder']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
       allow delete: if isAdmin();
     }
