@@ -67,7 +67,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
       allow delete: if isAdmin();
     }
-    match /users/{uid}/fcmTokens/{tokenId} {
+    match /users/{uid}/hidden_activity/{activityKey} {\n      // Parents may hide their own activity-log entries without deleting the school's original records.\n      allow read, create, delete: if signedIn() && request.auth.uid == uid && isParent()\n        && request.resource.data.activityKey == activityKey;\n      allow update: if false;\n    }\n    match /users/{uid}/fcmTokens/{tokenId} {
       allow read: if signedIn() && request.auth.uid == uid && isParent();
       allow create, update: if signedIn() && request.auth.uid == uid && isParent()
         && request.resource.data.token == tokenId;
