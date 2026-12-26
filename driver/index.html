@@ -38,7 +38,7 @@ if(childMinderMode){
  const loginHelp=document.querySelector('#login .muted');if(loginHelp)loginHelp.textContent='Sign in with the child minder account created by your school. Accounts are managed by School Management.';
  const email=document.getElementById('email');if(email)email.placeholder='Child minder email address';
  const profileTitle=document.querySelector('#app > .panel h2');if(profileTitle)profileTitle.textContent='My child minder profile';
- const pickupTitle=document.querySelector('#app > .panel:nth-of-type(5) h2');if(pickupTitle)pickupTitle.textContent='Assigned children & pickup register';
+ const pickupTitle=document.getElementById('students')?.closest('.panel')?.querySelector('h2');if(pickupTitle)pickupTitle.textContent='Assigned children & pickup register';
  const servicePanel=document.getElementById('assignedTransportPanel');if(servicePanel)servicePanel.classList.add('hidden');
  const gpsTitle=document.querySelector('#gpsTrackingPanel h2');if(gpsTitle)gpsTitle.textContent='📍 Child movement GPS tracking';
  const gpsText=document.querySelector('#gpsTrackingPanel > p');if(gpsText)gpsText.textContent='GPS starts when an assigned child is picked up and continues until all assigned children are safely dropped off.';
