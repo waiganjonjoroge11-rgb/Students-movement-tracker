@@ -8,7 +8,7 @@ async function startSchoolPortal(){
 try {
 const {initializeApp}=appSdk;
 const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword}=authSdk;
-const {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch,onSnapshot}=firestoreSdk;
+const {getFirestore,collection,doc,getDoc,getDocs,query,where,limit,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch,onSnapshot}=firestoreSdk;
 
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 window.__schoolPortalStarted=true;clearTimeout(window.__schoolPortalWatchdog);const signinButton=document.getElementById('signin');if(signinButton)signinButton.disabled=false;const loginMessage=document.getElementById('loginMsg');if(loginMessage&&loginMessage.textContent.startsWith('The sign-in service is taking too long'))loginMessage.textContent='';
@@ -104,7 +104,7 @@ onAuthStateChanged(auth,async user=>{
 function startParentNotificationHistory(){
  if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null}
  const box=$('parentNotificationHistory');if(!box)return;
- const q=query(collection(db,'parent_notifications'),where('schoolId','==',profile.schoolId));
+ const q=query(collection(db,'parent_notifications'),where('schoolId','==',profile.schoolId),limit(50));
  parentNotificationHistoryUnsubscribe=onSnapshot(q,snap=>{
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,50);
   box.replaceChildren();
@@ -187,7 +187,7 @@ $('parentSmsForm').onsubmit=async e=>{
 };
 function startParentSmsHistory(){
  const box=$('parentSmsHistory');if(!box)return;
- const q=query(collection(db,'parent_sms_logs'),where('schoolId','==',profile.schoolId));
+ const q=query(collection(db,'parent_sms_logs'),where('schoolId','==',profile.schoolId),limit(40));
  onSnapshot(q,snap=>{
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,40);
   box.replaceChildren();
@@ -204,7 +204,7 @@ function startParentSmsHistory(){
 function startDriverPhotoListener(){
  if(driverPhotosUnsubscribe){driverPhotosUnsubscribe();driverPhotosUnsubscribe=null}
  const box=$('schoolDriverPhotos');if(!box)return;
- const q=query(collection(db,'driver_school_photos'),where('schoolId','==',profile.schoolId));
+ const q=query(collection(db,'driver_school_photos'),where('schoolId','==',profile.schoolId),limit(100));
  driverPhotosUnsubscribe=onSnapshot(q,snapshot=>{
   const photos=snapshot.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   $('driverPhotoCount').textContent=photos.length+' received';box.replaceChildren();
@@ -315,7 +315,7 @@ $('pickupPinForm').onsubmit=async event=>{
 function startDriverNotificationHistory(){
  if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null}
  const box=$('driverNotificationHistory');if(!box)return;
- const q=query(collection(db,'school_driver_notifications'),where('schoolId','==',profile.schoolId));
+ const q=query(collection(db,'school_driver_notifications'),where('schoolId','==',profile.schoolId),limit(30));
  notificationHistoryUnsubscribe=onSnapshot(q,snap=>{
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).slice(0,30);
   box.replaceChildren();
@@ -755,7 +755,7 @@ function csvCell(v){return '"'+String(v??'').replace(/"/g,'""')+'"'}
 function downloadRows(filename,rows){if(!rows.length){status('movementStatus','There are no records matching the selected filters.');return}const keys=[...new Set(rows.flatMap(x=>Object.keys(x)))];const csv=[keys.map(csvCell).join(','),...rows.map(r=>keys.map(k=>{let v=r[k];if(v&&typeof v.toDate==='function')v=v.toDate().toISOString();return csvCell(v)}).join(','))].join('\\r\\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
 function ensureSchoolMap(){if(schoolMap)return;if(!window.L){$('movementStatus').textContent='Map library could not load. GPS activity can still be downloaded.';return}schoolMap=L.map('schoolDriverMap').setView([-1.2864,36.8172],10);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(schoolMap);schoolMarkers=L.layerGroup().addTo(schoolMap)}
 function renderSchoolMovement(){const points=schoolGps.filter(movementAllowed).filter(x=>Number.isFinite(Number(x.latitude))&&Number.isFinite(Number(x.longitude)));const activities=[...schoolActivity,...schoolAttendance,...schoolPickups].filter(movementAllowed).sort((a,b)=>(gpsDate(b)?.getTime()||0)-(gpsDate(a)?.getTime()||0));const body=$('schoolActivityRows');body.innerHTML='';activities.slice(0,200).forEach(x=>{const tr=document.createElement('tr');const vals=[gpsDate(x)?.toLocaleString()||'',x.type||x.action||x.status||x.recordType||'',x.driverName||x.driverEmail||x.driverUid||'',x.studentName||'',x.vehicle||x.driverVehicle||'',x.type==='vehicle-location'?gpsSpeed(x):'—',Number.isFinite(Number(x.latitude))?Number(x.latitude).toFixed(5)+', '+Number(x.longitude).toFixed(5):''];vals.forEach(v=>{const td=document.createElement('td');td.textContent=v||'—';tr.append(td)});body.append(tr)});ensureSchoolMap();if(schoolMarkers){schoolMarkers.clearLayers();if(schoolRoute)schoolMap.removeLayer(schoolRoute);const sessions=new Map();points.slice().sort((a,b)=>(gpsDate(a)?.getTime()||0)-(gpsDate(b)?.getTime()||0)).forEach(p=>{const key=p.trackingSessionId||('driver-'+(p.driverUid||p.driverEmail||'unknown'));if(!sessions.has(key))sessions.set(key,[]);sessions.get(key).push(p)});const bounds=[];sessions.forEach(group=>{const latlngs=group.map(p=>[Number(p.latitude),Number(p.longitude)]);bounds.push(...latlngs);if(latlngs.length>1)L.polyline(latlngs,{color:'#0066ff',weight:7,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(schoolMarkers);group.forEach((p,i)=>{const date=gpsDate(p),isStart=i===0,isEnd=i===group.length-1;const popup=(isStart?'Journey start<br>':isEnd?'Journey end<br>':'')+(p.driverName||p.driverEmail||'Driver')+' · '+(p.studentName||'')+'<br>Speed: '+gpsSpeed(p)+'<br>Time: '+(date?date.toLocaleString():'Unavailable');L.circleMarker(latlngs[i],{radius:isStart||isEnd?8:4,color:'#0052cc',weight:2,fillColor:'#0066ff',fillOpacity:1}).bindPopup(popup).addTo(schoolMarkers)})});if(bounds.length)schoolMap.fitBounds(bounds,{padding:[20,20],maxZoom:16})} $('movementStatus').textContent=points.length+' GPS points · '+activities.length+' activity records. Blue lines show each recorded trip; tap points to see speed and time.'}
-async function loadSchoolMovement(){if(!profile?.schoolId)return;status('movementStatus','Loading school movement records…');try{const sid=profile.schoolId;const [m,a,p]=await Promise.all([getDocs(query(collection(db,'movement_history'),where('schoolId','==',sid))),getDocs(query(collection(db,'attendance'),where('schoolId','==',sid))),getDocs(query(collection(db,'pickup_records'),where('schoolId','==',sid)))]);schoolActivity=m.docs.map(d=>({id:d.id,...d.data()}));schoolGps=schoolActivity.filter(x=>x.type==='vehicle-location'&&x.latitude!=null&&x.longitude!=null);schoolAttendance=a.docs.map(d=>({id:d.id,...d.data(),recordType:'attendance'}));schoolPickups=p.docs.map(d=>({id:d.id,...d.data(),recordType:'pickup'}));const sel=$('movementDriver'),prev=sel.value;sel.innerHTML='<option value="">All drivers</option>';const ids=new Map();[...schoolActivity,...schoolAttendance,...schoolPickups].forEach(x=>{if(x.driverUid)ids.set(x.driverUid,x.driverName||x.driverEmail||x.driverUid)});ids.forEach((name,id)=>{const o=document.createElement('option');o.value=id;o.textContent=name;sel.append(o)});sel.value=prev;renderSchoolMovement()}catch(e){status('movementStatus','Could not load movement records: '+e.message+' Check Firestore school access rules and required indexes.')}}
+async function loadSchoolMovement(){if(!profile?.schoolId)return;status('movementStatus','Loading school movement records…');try{const sid=profile.schoolId;const [m,a,p]=await Promise.all([getDocs(query(collection(db,'movement_history'),where('schoolId','==',sid),limit(500))),getDocs(query(collection(db,'attendance'),where('schoolId','==',sid),limit(500))),getDocs(query(collection(db,'pickup_records'),where('schoolId','==',sid),limit(500)))]);schoolActivity=m.docs.map(d=>({id:d.id,...d.data()}));schoolGps=schoolActivity.filter(x=>x.type==='vehicle-location'&&x.latitude!=null&&x.longitude!=null);schoolAttendance=a.docs.map(d=>({id:d.id,...d.data(),recordType:'attendance'}));schoolPickups=p.docs.map(d=>({id:d.id,...d.data(),recordType:'pickup'}));const sel=$('movementDriver'),prev=sel.value;sel.innerHTML='<option value="">All drivers</option>';const ids=new Map();[...schoolActivity,...schoolAttendance,...schoolPickups].forEach(x=>{if(x.driverUid)ids.set(x.driverUid,x.driverName||x.driverEmail||x.driverUid)});ids.forEach((name,id)=>{const o=document.createElement('option');o.value=id;o.textContent=name;sel.append(o)});sel.value=prev;renderSchoolMovement()}catch(e){status('movementStatus','Could not load movement records: '+e.message+' Check Firestore school access rules and required indexes.')}}
 $('refreshMovement').onclick=loadSchoolMovement;$('movementDriver').onchange=renderSchoolMovement;$('movementFrom').onchange=renderSchoolMovement;$('movementTo').onchange=renderSchoolMovement;
 $('downloadSchoolActivity').onclick=()=>downloadRows('school-driver-activity.csv',[...schoolActivity,...schoolAttendance,...schoolPickups].filter(movementAllowed).map(x=>({...x,createdAt:movementDate(x.createdAt)?.toISOString()||''})));
 $('downloadGps').onclick=()=>downloadRows('school-driver-gps-history.csv',schoolGps.filter(movementAllowed).map(x=>({...x,createdAt:movementDate(x.createdAt)?.toISOString()||''})));
