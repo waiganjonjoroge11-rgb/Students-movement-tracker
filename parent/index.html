@@ -223,11 +223,17 @@ function renderTransportDistanceFees(rows){
  const summaries=rows.filter(x=>x.type==='transport-distance-summary').sort((a,b)=>(gpsDate(b)?.getTime()||0)-(gpsDate(a)?.getTime()||0));
  box.innerHTML='';
  if(!summaries.length){box.textContent='No completed GPS distance charges recorded yet.';return}
- summaries.slice(0,30).forEach(x=>{
+ const days=new Map();
+ summaries.forEach(x=>{
+  const date=gpsDate(x),day=date?date.toLocaleDateString():'Date unavailable',key=(x.studentId||x.studentName||'child')+'|'+day;
+  if(!days.has(key))days.set(key,{studentName:x.studentName||'Child',day,distanceKm:0,amountKsh:0,legs:0});
+  const item=days.get(key);item.distanceKm+=Number(x.distanceKm)||0;item.amountKsh+=Number(x.amountKsh)||0;item.legs++;
+ });
+ [...days.values()].slice(0,30).forEach(x=>{
   const card=document.createElement('div');card.className='event';
-  const title=document.createElement('strong');title.textContent=(x.studentName||'Child')+' — '+Number(x.distanceKm||0).toFixed(2)+' km';
+  const title=document.createElement('strong');title.textContent=x.studentName+' — '+x.day+' · '+x.distanceKm.toFixed(2)+' km total';
   const detail=document.createElement('div');detail.className='muted small';
-  detail.textContent='KSh '+Number(x.amountKsh||0).toLocaleString()+' ('+Number(x.distanceKm||0).toFixed(2)+' km × KSh '+Number(x.rateKshPerKm||100)+'/km) · '+stamp(x.createdAt);
+  detail.textContent='Daily round-trip total: KSh '+Math.round(x.amountKsh).toLocaleString()+' · '+x.legs+' recorded journey leg(s) · KSh 100/km. Fees are pending school review before collection.';
   card.append(title,detail);box.append(card);
  });
 }
