@@ -57,30 +57,24 @@ function row(body,values,action){const tr=document.createElement('tr');for(const
 $('studentPhoto').onchange=()=>{const preview=$('studentPhotoPreview'),file=$('studentPhoto').files?.[0];if(!preview)return;if(!file){preview.hidden=true;preview.removeAttribute('src');return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){preview.hidden=true;preview.removeAttribute('src');return}preview.src=URL.createObjectURL(file);preview.hidden=false};
 $('signin').onclick=async()=>{const b=$('signin'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the official school email first.');$('email').focus();return}if(!$('password').value){status('loginMsg','Enter the school account password.');$('password').focus();return}b.disabled=true;status('loginMsg','Signing in…');try{if(navigator.onLine===false)throw Object.assign(new Error('Your device reports that it is offline. Turn on Wi-Fi or mobile data and try again.'),{code:'auth/network-request-failed'});await withTimeout(signInWithEmailAndPassword(auth,email,$('password').value),'Firebase Authentication request',45000);status('loginMsg','Sign-in successful. Checking your school profile…')}catch(e){const messages={'auth/invalid-credential':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/invalid-login-credentials':'Email or password is incorrect. Confirm the exact email used when the school was registered, then try again.','auth/user-not-found':'No Firebase login exists for this email. Ask the central administrator to confirm the registered school email.','auth/wrong-password':'Incorrect password. Use Forgot password to reset it.','auth/too-many-requests':'Too many attempts. Wait a few minutes before trying again.','auth/network-request-failed':'Network error. Check your internet connection and try again.','auth/timeout':'Firebase Authentication did not respond in time. Check your connection and retry; if it repeats, the Firebase Auth service or network route is not responding.','auth/user-disabled':'This Firebase login is disabled. Ask the central administrator to reactivate it.'};if((e.message||'').includes('timed out')){status('loginMsg','Sign-in timed out. Checking Firebase Authentication connection…');const diagnosis=await diagnoseFirebaseAuth();status('loginMsg','Sign-in failed ('+(e.code||'unknown')+'): '+(e.message||e)+' '+diagnosis)}else{status('loginMsg',messages[e.code]||('Sign-in failed ('+(e.code||'unknown')+'): '+(e.message||e)))}}finally{b.disabled=false}};$('resetPassword').onclick=async()=>{const b=$('resetPassword'),email=$('email').value.trim().toLowerCase();if(!email){status('loginMsg','Enter the registered school email above, then tap Forgot password.');$('email').focus();return}b.disabled=true;status('loginMsg','Sending password reset email…');try{await sendPasswordResetEmail(auth,email);status('loginMsg','Password reset email sent to '+email+'. Check Inbox and Spam, then use the reset link and return here to sign in.')}catch(e){const messages={'auth/user-not-found':'No Firebase login exists for this email. Confirm the exact registered school email with the central administrator.','auth/invalid-email':'Enter a valid school email address.','auth/too-many-requests':'Too many reset requests. Wait a few minutes and try again.','auth/network-request-failed':'Network error. Check your internet connection and try again.'};status('loginMsg',messages[e.code]||('Password reset failed ('+(e.code||'unknown')+'): '+(e.message||e)))}finally{b.disabled=false}};
 $('logout').onclick=()=>signOut(auth);
-function updateMpesaReceivingFields(){
- const sendMoney=$('mpesaMerchantType')?.value==='send_money';
- $('mpesaShortcodeField').hidden=sendMoney;$('mpesaRecipientPhoneField').hidden=!sendMoney;
- $('mpesaShortcode').required=!sendMoney;$('mpesaRecipientPhone').required=sendMoney;
-}
-$('mpesaMerchantType')?.addEventListener('change',updateMpesaReceivingFields);
 async function loadSchoolMpesaSettings(){
  if(!$('schoolMpesaForm')||!profile?.schoolId)return;
  try{const snap=await getDoc(doc(db,'school_payment_settings',profile.schoolId));const d=snap.exists()?snap.data():{};
- $('mpesaMerchantType').value=['paybill','till','send_money'].includes(d.merchantType)?d.merchantType:'paybill';
- $('mpesaShortcode').value=d.shortcode||'';$('mpesaRecipientPhone').value=d.recipientPhone||'';
+ $('mpesaMerchantType').value=['paybill','till'].includes(d.merchantType)?d.merchantType:'paybill';
+ $('mpesaShortcode').value=d.shortcode||'';
  $('mpesaAccountName').value=d.accountName||profile.schoolName||'';$('mpesaAccountReference').value=d.accountReference||'';
- $('mpesaEnabled').checked=d.manualPaymentsEnabled===true;updateMpesaReceivingFields();
- status('schoolMpesaStatus',d.merchantType==='send_money'&&d.recipientPhone?'Send Money recipient number saved for this school. Parents should send money to this phone number.':d.shortcode?'Saved for this school. STK Push is not active.':'Enter your school PayBill, Till or Send Money recipient details.');
+ $('mpesaEnabled').checked=d.manualPaymentsEnabled===true;
+ status('schoolMpesaStatus',d.shortcode?'Saved for this school. STK Push is not active.':'Enter your school PayBill or Till details.');
  }catch(e){status('schoolMpesaStatus','Could not load payment settings: '+(e.message||e))}
 }
 $('schoolMpesaForm')?.addEventListener('submit',async e=>{
  e.preventDefault();if(!profile?.schoolId||!auth.currentUser)return;
-  const merchantType=$('mpesaMerchantType').value,recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[\s-]/g,''),shortcode=$('mpesaShortcode').value.trim();
-  if(merchantType==='send_money'&&!/^(?:\+?254|0)7\d{8}$/.test(recipientPhone)){status('schoolMpesaStatus','Enter a valid Kenyan mobile number, e.g. 0712345678 or 254712345678.');return}
-  if(merchantType!=='send_money'&&!/^\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
+ const merchantType=$('mpesaMerchantType').value,shortcode=$('mpesaShortcode').value.trim();
+ if(!['paybill','till'].includes(merchantType)){status('schoolMpesaStatus','Choose PayBill or Till.');return}
+ if(!/^\\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
  const b=$('schoolMpesaForm').querySelector('button[type="submit"]');b.disabled=true;
- try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode:merchantType==='send_money'?'':shortcode,recipientPhone:merchantType==='send_money'?recipientPhone:'',accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
- status('schoolMpesaStatus',merchantType==='send_money'?'School Send Money recipient number saved. Share this number with parents; payments require manual confirmation.':'School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
+ try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode,accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
+ status('schoolMpesaStatus','School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
  catch(e){status('schoolMpesaStatus','Save failed: '+(e.code?e.code+' — ':'')+(e.message||e))}finally{b.disabled=false}
 });
 async function loadSchoolProfile(user){
