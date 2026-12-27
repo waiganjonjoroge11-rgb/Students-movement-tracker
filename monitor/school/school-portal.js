@@ -386,6 +386,35 @@ async function deleteSchoolStudent(student){
 async function deleteSchoolAccount(person,role){
   const name=person.name||person.email||person.id;
   const messageId=role==='driver'?'driverMsg':role==='child_minder'?'childMinderMsg':'parentMsg';
+  if(role==='parent'){
+    if(!profile?.schoolId||person.schoolId!==profile.schoolId||person.role!=='parent'){
+      status(messageId,'Deletion blocked: this parent is not registered under your school account. Refresh the list and try again.');
+      return;
+    }
+    if(!confirm('Remove parent '+name+' from '+(profile.schoolName||'this school')+'? Their school profile will be deleted and linked children will be unlinked. Their Firebase login may remain on the free Spark plan.'))return;
+    status(messageId,'Verifying parent ownership and removing parent…');
+    try{
+      const parentRef=doc(db,'users',person.id);
+      const current=await getDoc(parentRef);
+      if(!current.exists())throw new Error('This parent profile no longer exists. Refresh the list.');
+      const data=current.data();
+      if(data.schoolId!==profile.schoolId||data.role!=='parent')throw new Error('Parent school ownership could not be verified.');
+      const linked=await getDocs(query(collection(db,'Students'),where('schoolId','==',profile.schoolId),where('parentUid','==',person.id)));
+      for(let i=0;i<linked.docs.length;i+=400){
+        const batch=writeBatch(db);
+        linked.docs.slice(i,i+400).forEach(studentDoc=>batch.update(studentDoc.ref,{parentUid:'',parentEmail:'',parentName:'',parentContact:'',updatedAt:serverTimestamp()}));
+        await batch.commit();
+      }
+      await deleteDoc(parentRef);
+      status(messageId,'Parent removed from this school and '+linked.size+' linked child record(s) unlinked. The Firebase Authentication login may remain because Spark does not support server-side account deletion.');
+      await refresh();
+      await loadSchoolMovement();
+    }catch(err){
+      status(messageId,'Could not remove parent: '+(err.code?err.code+' — ':'')+(err.message||'Unknown error'));
+      await refresh().catch(()=>{});
+    }
+    return;
+  }
   if(role==='child_minder'){
     if(!confirm('Remove '+name+' from '+profile.schoolName+'? This removes the child minder school profile and access, and unassigns them from students and transport services. The Firebase Authentication login itself cannot be erased on the free Spark plan.'))return;
     status(messageId,'Removing child minder from school…');
