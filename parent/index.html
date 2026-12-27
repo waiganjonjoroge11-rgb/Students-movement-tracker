@@ -7,6 +7,7 @@
 <section class="panel"><h2>My children</h2><div id="children"><p class="muted">Loading your linked children…</p></div></section>
 <section class="panel" id="parentTransportServices"><h2>My child’s transport service</h2><p class="muted">Carpool and private-car services assigned to your linked children. See the vehicle, route, pickup time, driver contact details and open the live journey map.</p><div id="parentTransportServiceList"><p class="muted">Transport service details will appear when your school assigns a service to your child.</p></div></section>
 <section class="panel" id="parentSchoolPayment"><h2>💳 School transport payment</h2><p class="muted">Choose Cash or M-Pesa for each linked child. Your school sets the monthly fee. M-Pesa prompts are currently Sandbox tests only; they do not collect real school fees.</p><div id="parentSchoolPaymentDetails"><p class="muted">Loading your school’s payment instructions…</p></div></section>
+<section class="panel" id="transportDistanceFees"><h2>🧭 GPS transport distance & charges</h2><p class="muted">Your child’s completed GPS-measured distance and transport charge. Rate: KSh 100 per kilometre. The amount is recorded when the driver marks the child safely dropped off.</p><div id="transportDistanceRows"><p class="muted">No completed GPS distance charges recorded yet.</p></div></section>
 <section class="panel" id="driverSection"><h2>My Child’s Driver</h2><p class="muted">Driver contact and vehicle details for your child’s recorded journeys.</p><div id="driverDetails"><p class="muted">Driver details will appear when a driver records a pickup or movement for your child.</p></div></section>
 <section class="panel" id="movementTools"><h2>Movement map and downloadable records</h2><p class="muted">Choose a date range to download your linked child’s movement history. The live map refreshes automatically as the assigned driver or child minder shares GPS. It shows the blue route line, GPS start time and latest location.</p><div class="grid"><label>From date<input id="movementFrom" type="date"></label><label>To date<input id="movementTo" type="date"></label></div><p><button id="downloadMovements" type="button">Download selected records (CSV)</button></p><div id="liveMapStatus" class="status">Waiting for the driver’s GPS location.</div><div id="routeTimeSummary" class="grid" style="margin:10px 0 14px"><div class="stat"><div class="muted">GPS started</div><strong id="routeStartTime">Waiting for first GPS point</strong><div id="routeStartLocation" class="muted small"></div></div><div class="stat"><div class="muted">Latest / ending GPS point</div><strong id="routeEndTime">Waiting for GPS point</strong><div id="routeEndLocation" class="muted small"></div></div></div><div id="driverLiveMap" role="region" aria-label="Live driver and child minder route map" style="width:100%;height:360px;border-radius:12px;background:#edf4fa;overflow:hidden"></div><p class="muted small">The map displays the latest GPS point recorded for your linked child. If no point appears, ask the driver to start GPS tracking and select the child being transported.</p></section>\n<section class="panel"><h2>Notifications</h2><p class="muted">Pickup and safe drop-off alerts sent by your child’s driver.</p><div id="parentNotifications"><p class="muted">No notifications loaded.</p></div></section>
 <section class="panel" id="contactSchoolPanel"><h2>Contact School Management</h2><p class="muted">Send a message or request directly to your child’s school. Only your school’s management can see it.</p><form id="parentSchoolMessageForm" class="grid"><select id="schoolMessageStudent" required><option value="">Choose your child</option></select><input id="schoolMessageSubject" maxlength="100" placeholder="Subject" required><textarea id="schoolMessageBody" rows="4" maxlength="2000" placeholder="Write your message to school management…" required></textarea><button id="sendSchoolMessage" type="submit">Send message to school</button></form><div id="schoolMessageStatus" class="status" aria-live="polite"></div></section>\n<section class="panel"><h2>Pickup and attendance updates</h2><p class="muted">Shows the latest pickup status recorded by the driver.</p><div id="pickups"><p class="muted">No updates loaded.</p></div></section>
@@ -217,6 +218,19 @@ function updateLiveMap(rows){
  const speed=Number.isFinite(Number(newest.speedKmh))?' · Speed: '+Number(newest.speedKmh).toFixed(1)+' km/h':'';
  status.textContent=live+' · '+person+' · '+latlngs.length+' route points · Blue line from GPS start to latest point · Updated '+gpsTimeLabel(newest)+speed;
 }
+function renderTransportDistanceFees(rows){
+ const box=$('transportDistanceRows');if(!box)return;
+ const summaries=rows.filter(x=>x.type==='transport-distance-summary').sort((a,b)=>(gpsDate(b)?.getTime()||0)-(gpsDate(a)?.getTime()||0));
+ box.innerHTML='';
+ if(!summaries.length){box.textContent='No completed GPS distance charges recorded yet.';return}
+ summaries.slice(0,30).forEach(x=>{
+  const card=document.createElement('div');card.className='event';
+  const title=document.createElement('strong');title.textContent=(x.studentName||'Child')+' — '+Number(x.distanceKm||0).toFixed(2)+' km';
+  const detail=document.createElement('div');detail.className='muted small';
+  detail.textContent='KSh '+Number(x.amountKsh||0).toLocaleString()+' ('+Number(x.distanceKm||0).toFixed(2)+' km × KSh '+Number(x.rateKshPerKm||100)+'/km) · '+stamp(x.createdAt);
+  card.append(title,detail);box.append(card);
+ });
+}
 function stopLiveMovementListener(){liveMovementUnsubs.forEach(unsub=>{try{unsub()}catch(e){}});liveMovementUnsubs=[]}
 function startLiveMovementListener(studentIds){
  stopLiveMovementListener();
@@ -232,6 +246,7 @@ function startLiveMovementListener(studentIds){
    const unique=new Map(merged.map(row=>[row.id,row]));
    const rows=[...unique.values()].sort((a,b)=>(gpsDate(b)?.getTime()||0)-(gpsDate(a)?.getTime()||0));
    lastMovements=rows;
+   renderTransportDistanceFees(rows);
    updateLiveMap(rows);
    $('movementCount').textContent=rows.length;
    const livePoint=rows.some(row=>row.type==='vehicle-location'&&gpsDate(row)&&Date.now()-gpsDate(row).getTime()<90000);
