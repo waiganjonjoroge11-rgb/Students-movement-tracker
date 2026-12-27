@@ -75,15 +75,15 @@ async function loadSchoolMpesaSettings(){
 }
 $('schoolMpesaForm')?.addEventListener('submit',async e=>{
  e.preventDefault();if(!profile?.schoolId||!auth.currentUser)return;
- const merchantType=$('mpesaMerchantType').value,recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[\\s-]/g,''),shortcode=$('mpesaShortcode').value.trim();
- if(merchantType==='send_money'&&!/^(?:\\+?254|0)7\\d{8}$/.test(recipientPhone)){status('schoolMpesaStatus','Enter a valid Kenyan mobile number, e.g. 0712345678 or 254712345678.');return}
- if(merchantType!=='send_money'&&!/^\\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
+  const merchantType=$('mpesaMerchantType').value,recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[\s-]/g,''),shortcode=$('mpesaShortcode').value.trim();
+  if(merchantType==='send_money'&&!/^(?:\+?254|0)7\d{8}$/.test(recipientPhone)){status('schoolMpesaStatus','Enter a valid Kenyan mobile number, e.g. 0712345678 or 254712345678.');return}
+  if(merchantType!=='send_money'&&!/^\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
  const b=$('schoolMpesaForm').querySelector('button[type="submit"]');b.disabled=true;
  try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode:merchantType==='send_money'?'':shortcode,recipientPhone:merchantType==='send_money'?recipientPhone:'',accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
  status('schoolMpesaStatus',merchantType==='send_money'?'School Send Money recipient number saved. Share this number with parents; payments require manual confirmation.':'School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
  catch(e){status('schoolMpesaStatus','Save failed: '+(e.code?e.code+' — ':'')+(e.message||e))}finally{b.disabled=false}
 });
-function loadSchoolProfile(user){
+async function loadSchoolProfile(user){
  const retry=$('retrySchoolProfile');if(retry)retry.hidden=true;
  $('signin').disabled=true;status('loginMsg','Checking school account…');
  let snap=null,lastError=null;
