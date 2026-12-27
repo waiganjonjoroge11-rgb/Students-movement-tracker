@@ -48,6 +48,15 @@ service cloud.firestore {
       allow read: if isAdmin() || (isSchoolManager() && schoolId == mySchoolId());
       allow create, update, delete: if isAdmin();
     }
+    match /school_fee_payments/{paymentId} {
+      // Payment records are written only by the trusted Daraja callback function.
+      // Parents can see their own payments; each school sees only its own ledger.
+      allow read: if isPrimaryAdmin()
+        || (isParent() && resource.data.parentUid == request.auth.uid
+          && resource.data.schoolId == profile().schoolId)
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId());
+      allow create, update, delete: if false;
+    }
     match /school_payment_settings/{schoolId} {
       // School managers may publish only their own school's receiving instructions.
       // Parents can read the instructions for their own school, but cannot change them.
