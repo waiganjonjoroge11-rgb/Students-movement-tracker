@@ -342,8 +342,7 @@ service cloud.firestore {
       }
     }
   }
-}
-))
+}))
           ||
           (request.resource.data.merchantType == 'send_money'
             && request.resource.data.shortcode == ''
@@ -628,8 +627,7 @@ service cloud.firestore {
       }
     }
   }
-}
-))
+}))
         );
       allow delete: if isSchoolManager() && schoolId == mySchoolId();
     }
