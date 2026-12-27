@@ -71,7 +71,7 @@ $('schoolMpesaForm')?.addEventListener('submit',async e=>{
  e.preventDefault();if(!profile?.schoolId||!auth.currentUser)return;
  const merchantType=$('mpesaMerchantType').value,shortcode=$('mpesaShortcode').value.trim();
  if(!['paybill','till'].includes(merchantType)){status('schoolMpesaStatus','Choose PayBill or Till.');return}
- if(!/^\\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
+ if(!/^\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
  const b=$('schoolMpesaForm').querySelector('button[type="submit"]');b.disabled=true;
  try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode,accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
  status('schoolMpesaStatus','School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
