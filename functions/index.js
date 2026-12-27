@@ -124,8 +124,8 @@ exports.permanentlyDeleteSchoolUser = onCall({ timeoutSeconds: 540, memory: "512
   if (!uid || uid.length > 128 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "A valid account ID is required.");
   const userRef = db.collection("users").doc(uid);
   const user = await userRef.get();
-  if (!user.exists || user.get("schoolId") !== schoolId || !["driver", "parent"].includes(user.get("role"))) {
-    throw new HttpsError("not-found", "That parent or driver account does not belong to your school.");
+  if (!user.exists || user.get("schoolId") !== schoolId || !["driver", "parent", "child_minder"].includes(user.get("role"))) {
+    throw new HttpsError("not-found", "That driver, parent or child minder account does not belong to your school.");
   }
   const role = user.get("role");
   const email = String(user.get("email") || "").trim().toLowerCase();
