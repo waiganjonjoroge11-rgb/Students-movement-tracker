@@ -621,14 +621,24 @@ async function uploadChildMinderPhoto(childMinderId,file){
  if(file.size>5*1024*1024)throw new Error('Child minder photo must be 5 MB or smaller.');
  if(!supabaseConfig.url||!supabaseConfig.publishableKey)throw new Error('Supabase photo service is not configured.');
  if(!auth.currentUser)throw new Error('Please sign in again before uploading the profile photo.');
- const token=await auth.currentUser.getIdToken(true),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
- let response,result;
- try{
-  response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-file-owner-uid':auth.currentUser.uid,'x-record-id':childMinderId,'x-photo-kind':'child_minder','x-school-id':profile.schoolId},body:file,signal:controller.signal});
-  result=await response.json().catch(()=>({}));
- }catch(error){if(error.name==='AbortError')throw new Error('Photo upload timed out. Your child minder account is saved; edit the account and retry the photo.');throw new Error('Photo upload failed: '+(error.message||error))}
- finally{clearTimeout(timer)}
- if(!response.ok||!result.photoURL)throw new Error(result.error||'Child minder photo upload failed (HTTP '+response.status+').');
+ let response=null,lastNetworkError=null;
+ for(let attempt=1;attempt<=3;attempt++){
+  const token=await auth.currentUser.getIdToken(true),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
+  try{
+   response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',mode:'cors',cache:'no-store',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-file-owner-uid':auth.currentUser.uid,'x-record-id':childMinderId,'x-photo-kind':'child_minder','x-school-id':profile.schoolId},body:file,signal:controller.signal});
+   lastNetworkError=null;clearTimeout(timer);break;
+  }catch(error){
+   clearTimeout(timer);lastNetworkError=error;
+   if(attempt===3)break;
+   await new Promise(resolve=>setTimeout(resolve,700*attempt));
+  }
+ }
+ if(lastNetworkError){
+  if(lastNetworkError.name==='AbortError')throw new Error('Photo upload timed out after three attempts. Your child minder account and child assignments are saved. Open Edit / Assign and retry the photo when the connection is stable.');
+  throw new Error('Could not reach the photo upload service after three attempts ('+(lastNetworkError.message||lastNetworkError)+'). Your child minder account and child assignments are saved. Open Edit / Assign and retry the photo when the connection is stable.');
+ }
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||!result.photoURL)throw new Error(result.error||'Child minder photo upload failed (HTTP '+response.status+'). Your account and child assignments are saved; retry the photo from Edit / Assign.');
  return result;
 }
 function childMinderPhotoUrl(person){if(person.photoURL)return person.photoURL;if(!person.photoPath||!supabaseConfig.url)return '';return supabaseConfig.url+'/storage/v1/object/public/driver-photos/'+person.photoPath}
@@ -660,7 +670,7 @@ $('childMinderPhoto').onchange=()=>{const input=$('childMinderPhoto'),preview=$(
 $('editChildMinderPhoto').onchange=()=>{const input=$('editChildMinderPhoto'),preview=$('editChildMinderPhotoPreview'),file=input.files?.[0];if(!file){preview.hidden=true;preview.removeAttribute('src');return}if(!validateChildMinderPhotoInput('editChildMinderPhoto','childMinderEditMsg')){preview.hidden=true;return}preview.src=URL.createObjectURL(file);preview.hidden=false};
 $('cancelChildMinderEdit').onclick=()=>{$('childMinderEditForm').reset();$('childMinderEditPanel').hidden=true;editingChildMinder=null;status('childMinderEditMsg','')};
 $('childMinderForm').onsubmit=async e=>{
- e.preventDefault();const form=$('childMinderForm'),button=form.querySelector('button[type="submit"]');let created=null;
+ e.preventDefault();const form=$('childMinderForm'),button=form.querySelector('button[type="submit"]');let created=null,profileSaved=false;
  const email=$('childMinderEmail').value.trim().toLowerCase(),name=$('childMinderName').value.trim(),selected=[...$('childMinderStudents').selectedOptions].map(o=>o.value),photoFile=$('childMinderPhoto').files?.[0];if(photoFile&&!validateChildMinderPhotoInput('childMinderPhoto','childMinderMsg'))return;
  if(selected.some(id=>!students.some(st=>st.id===id))){status('childMinderMsg','One selected child does not belong to this school.');return}const conflict=selected.map(id=>students.find(st=>st.id===id)).find(st=>st?.childMinderUid);if(conflict){status('childMinderMsg',(conflict.name||'This child')+' is already assigned to a child minder. Remove that assignment first.');return}
  button.disabled=true;status('childMinderMsg','Creating child minder login…');
@@ -668,10 +678,15 @@ $('childMinderForm').onsubmit=async e=>{
   const cred=await createUserWithEmailAndPassword(secondaryAuth,email,$('childMinderPassword').value);created=cred.user;
   const data={uid:created.uid,name,email,phone:$('childMinderPhone').value.trim(),emergencyContact:$('childMinderEmergencyContact').value.trim(),role:'child_minder',schoolId:profile.schoolId,schoolName:profile.schoolName||'',studentIds:selected,active:true,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
   await setDoc(doc(db,'users',created.uid),data);
-  if(photoFile){status('childMinderMsg','Account created. Uploading profile photo…');const uploaded=await uploadChildMinderPhoto(created.uid,photoFile);await updateDoc(doc(db,'users',created.uid),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath,photoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,photoUploadedAt:serverTimestamp()})}
   for(const studentId of selected){await updateDoc(doc(db,'Students',studentId),{childMinderUid:created.uid,childMinderName:name,childMinderEmail:email})}
-  await signOut(secondaryAuth);form.reset();status('childMinderMsg','Child minder account created'+(photoFile?' with profile photo':'')+' and assigned to '+selected.length+' child(ren). Share the login details securely.');await refresh();
- }catch(err){status('childMinderMsg','Child minder creation failed: '+(err.message||err)+(created?' The authentication login may exist; check the school account list before retrying.':''))}
+  profileSaved=true;
+  await signOut(secondaryAuth);
+  if(photoFile){status('childMinderMsg','Account and child assignments saved. Uploading profile photo (automatic retry enabled)…');const uploaded=await uploadChildMinderPhoto(created.uid,photoFile);await updateDoc(doc(db,'users',created.uid),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath,photoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,photoUploadedAt:serverTimestamp()})}
+  form.reset();status('childMinderMsg','Child minder account created'+(photoFile?' with profile photo':'')+' and assigned to '+selected.length+' child(ren). Share the login details securely.');await refresh();
+ }catch(err){
+  if(profileSaved){status('childMinderMsg','Child minder account and '+selected.length+' child assignment(s) were saved. '+(photoFile?'The profile photo could not be uploaded: ':'')+(err.message||err)+' Open the Child minders list and use Edit / Assign to retry the photo.');try{await refresh()}catch(refreshError){console.warn('Could not refresh child minder list:',refreshError)}}
+  else status('childMinderMsg','Child minder creation failed: '+(err.message||err)+(created?' The authentication login may exist; check the school account list before retrying.':''));
+ }
  finally{button.disabled=false}
 };
 $('childMinderEditForm').onsubmit=async e=>{
