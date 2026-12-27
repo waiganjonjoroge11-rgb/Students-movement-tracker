@@ -23,6 +23,9 @@ let lastSpeedSample = null;
 let saving = false;
 let pendingPosition = null;
 const activeStudents = new Map();
+const studentDistance = new Map();
+const RATE_PER_KM_KSH = 100;
+function distanceKm(a,b){const rad=v=>v*Math.PI/180,dLat=rad(b.latitude-a.latitude),dLon=rad(b.longitude-a.longitude),lat1=rad(a.latitude),lat2=rad(b.latitude),h=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;return 6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
 const ACTIVE_SESSION_KEY = "smt-driver-active-session-v1";
 function persistActiveSession() {
   try {
@@ -33,6 +36,7 @@ function persistActiveSession() {
     localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({
       uid: currentUser.uid,
       students: [...activeStudents.entries()],
+      studentDistance: [...studentDistance.entries()],
       trackingSessionId,
       trackingStartedAt
     }));
@@ -49,6 +53,9 @@ function restoreActiveSession(uid) {
         activeStudents.set(entry[0], entry[1]);
       }
     }
+    studentDistance.clear();
+    for (const entry of (Array.isArray(saved.studentDistance) ? saved.studentDistance : [])) if (Array.isArray(entry) && typeof entry[0] === "string" && entry[1] && Number.isFinite(Number(entry[1].distanceKm))) studentDistance.set(entry[0], entry[1]);
+    for (const [id] of activeStudents) if (!studentDistance.has(id)) studentDistance.set(id, { distanceKm: 0, lastPoint: null, lastTimestamp: null });
     if (!activeStudents.size) return false;
     trackingSessionId = typeof saved.trackingSessionId === "string" ? saved.trackingSessionId : null;
     trackingStartedAt = typeof saved.trackingStartedAt === "string" ? saved.trackingStartedAt : null;
@@ -194,6 +201,19 @@ async function savePosition(position) {
   const studentsAtThisPoint = [...activeStudents.entries()];
   for (const [studentId, studentName] of studentsAtThisPoint) {
     if (!activeStudents.has(studentId)) continue;
+    const meter = studentDistance.get(studentId) || { distanceKm: 0, lastPoint: null, lastTimestamp: null };
+    if (accuracy !== null && accuracy <= 35) {
+      if (meter.lastPoint && meter.lastTimestamp) {
+        const elapsed = (recordedMs - meter.lastTimestamp) / 1000;
+        const segment = distanceKm(meter.lastPoint, point);
+        const speed = elapsed > 0 ? segment * 3600 / elapsed : Infinity;
+        if (elapsed >= 1 && elapsed <= 120 && segment >= 0.005 && speed <= 120) meter.distanceKm += segment;
+      }
+      meter.lastPoint = point;
+      meter.lastTimestamp = recordedMs;
+    }
+    studentDistance.set(studentId, meter);
+    persistActiveSession();
     await addDoc(collection(db, "movement_history"), {
       type: "vehicle-location",
       studentId,
@@ -214,6 +234,8 @@ async function savePosition(position) {
       recordedAt,
       trackingSessionId,
       trackingStartedAt,
+      distanceKm: Math.round(meter.distanceKm * 1000) / 1000,
+      transportRateKshPerKm: RATE_PER_KM_KSH,
       createdAt: serverTimestamp()
     });
   }
@@ -287,12 +309,29 @@ function startGpsWatch(isRetry = false) {
   }
 }
 
-function handleStudentMovement(event) {
+async function saveDistanceSummary(studentId, studentName, endReason) {
+  if (!currentUser || !driverProfile?.schoolId) return;
+  const meter = studentDistance.get(studentId) || { distanceKm: 0 };
+  const km = Math.round(Math.max(0, Number(meter.distanceKm) || 0) * 1000) / 1000;
+  await addDoc(collection(db, "movement_history"), {
+    type: "transport-distance-summary", studentId, studentName,
+    driverUid: currentUser.uid, schoolId: driverProfile.schoolId,
+    driverName: driverProfile.name || currentUser.displayName || "Driver",
+    vehicle: driverProfile.vehicle || "", route: driverProfile.route || "",
+    trackingSessionId, trackingStartedAt, endedAt: new Date().toISOString(),
+    endReason, distanceKm: km, rateKshPerKm: RATE_PER_KM_KSH,
+    amountKsh: Math.round(km * RATE_PER_KM_KSH), currency: "KES",
+    calculation: "GPS distance while student was on board", createdAt: serverTimestamp()
+  });
+}
+async function handleStudentMovement(event) {
   const detail = event.detail || {};
   const studentId = detail.studentId;
   if (detail.action === "end-trip") {
     notifyNativeGps("stop");
+    for (const [id, name] of activeStudents.entries()) await saveDistanceSummary(id, name, "journey-ended");
     activeStudents.clear();
+    studentDistance.clear();
     persistActiveSession();
     pendingPosition = null;
     trackingSessionId = null;
@@ -304,6 +343,7 @@ function handleStudentMovement(event) {
   if (!studentId) return;
   if (detail.action === "picked") {
     activeStudents.set(studentId, detail.studentName || studentId);
+    studentDistance.set(studentId, { distanceKm: 0, lastPoint: null, lastTimestamp: null });
     persistActiveSession();
     if (activeStudents.size === 1) startGpsWatch();
     else {
@@ -311,7 +351,9 @@ function handleStudentMovement(event) {
       setStatus("GPS recording for " + activeStudents.size + " picked-up student(s).");
     }
   } else if (detail.action === "dropped") {
+    await saveDistanceSummary(studentId, activeStudents.get(studentId) || detail.studentName || studentId, "dropped-off");
     activeStudents.delete(studentId);
+    studentDistance.delete(studentId);
     persistActiveSession();
     if (nativeApp) notifyNativeGps(activeStudents.size === 0 ? "stop" : "start");
     if (activeStudents.size === 0) {
@@ -354,6 +396,7 @@ onAuthStateChanged(auth, async user => {
   currentUser = user;
   driverProfile = null;
   activeStudents.clear();
+  studentDistance.clear();
   pendingPosition = null;
   trackingSessionId = null;
   trackingStartedAt = null;
