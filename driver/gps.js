@@ -310,7 +310,7 @@ function startGpsWatch(isRetry = false) {
 }
 
 async function saveDistanceSummary(studentId, studentName, endReason) {
-  if (!currentUser || !driverProfile?.schoolId) return;
+  if (!currentUser || !driverProfile?.schoolId || !activeStudents.has(studentId)) return;
   const meter = studentDistance.get(studentId) || { distanceKm: 0 };
   const km = Math.round(Math.max(0, Number(meter.distanceKm) || 0) * 1000) / 1000;
   await addDoc(collection(db, "movement_history"), {
@@ -321,6 +321,7 @@ async function saveDistanceSummary(studentId, studentName, endReason) {
     trackingSessionId, trackingStartedAt, endedAt: new Date().toISOString(),
     endReason, distanceKm: km, rateKshPerKm: RATE_PER_KM_KSH,
     amountKsh: Math.round(km * RATE_PER_KM_KSH), currency: "KES",
+    billingStatus: "pending-school-review",
     calculation: "GPS distance while student was on board", createdAt: serverTimestamp()
   });
 }
