@@ -67,6 +67,7 @@ service cloud.firestore {
         || (isSchoolManager() && resource.data.schoolId == mySchoolId())
         // Parents may read only the child-minder profile assigned to one of
         // their own linked children, within the same school.
+        || (isDriver() && resource.data.role == 'parent' && resource.data.schoolId == profile().schoolId)
         || (isParent() && resource.data.role == 'child_minder'
           && resource.data.schoolId == profile().schoolId
           && resource.data.studentIds is list
@@ -304,6 +305,40 @@ service cloud.firestore {
       allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
         && request.resource.data.schoolId == resource.data.schoolId);
       allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
+    match /parent_call_directory/{parentUid} {
+      allow read: if isDriver() && resource.data.schoolId == profile().schoolId;
+      allow create, update: if isParent() && request.auth.uid == parentUid
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.studentIds is list
+        && request.resource.data.studentIds == profile().studentIds
+        && request.resource.data.parentName is string;
+      allow delete: if isParent() && request.auth.uid == parentUid;
+    }
+    match /voice_calls/{callId} {
+      allow create: if isDriver()
+        && request.resource.data.callerUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.parentUid is string
+        && request.resource.data.studentId is string
+        && request.resource.data.status == 'ringing'
+        && exists(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid))
+        && get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
+        && request.resource.data.studentId in get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.studentIds;
+      allow read: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
+        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
+      allow update: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','status','endedAt']))
+        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','acceptedAt','endedAt']));
+      allow delete: if false;
+      match /{signalCollection}/{signalId} {
+        allow read, create: if signalCollection in ['callerCandidates','calleeCandidates']
+          && ((isDriver() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerUid == request.auth.uid)
+            || (isParent() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.parentUid == request.auth.uid));
+        allow update, delete: if false;
+      }
     }
   }
 }
