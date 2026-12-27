@@ -168,14 +168,20 @@ $('parentSmsForm').onsubmit=async e=>{
  if(!recipients.length){status('parentSmsStatus','No active parent found for this selection.');return}
  const withoutPhone=recipients.filter(p=>!(p.phone||p.phoneNumber||p.mobile||p.parentContact));
  if(withoutPhone.length){status('parentSmsStatus',withoutPhone.length+' selected parent(s) have no registered phone number. Add phone numbers to their profiles before sending.');return}
- button.disabled=true;status('parentSmsStatus','Submitting SMS to '+recipients.length+' parent(s)…');
+ if(recipients.length>100){status('parentSmsStatus','Select no more than 100 parents per SMS request.');return}
+ button.disabled=true;status('parentSmsStatus','Connecting securely to Africa\'s Talking…');
  try{
-  
-  const send=functionsSdk.httpsCallable(functionsSdk.getFunctions(app),'sendSchoolParentSms');
-  const result=await send({parentUids:recipients.map(p=>p.id),message});
-  const data=result.data||{};
+  const idToken=await auth.currentUser.getIdToken(true);
+  const response=await fetch(supabaseConfig.url+'/functions/v1/send-school-parent-sms',{
+   method:'POST',
+   headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+idToken,'Content-Type':'application/json'},
+   body:JSON.stringify({parentUids:recipients.map(p=>p.id),message})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.ok)throw new Error(data.error||'SMS service returned HTTP '+response.status);
   $('parentSmsTitle').value='';$('parentSmsMessage').value='';
-  status('parentSmsStatus','SMS request completed. Accepted: '+(data.accepted||0)+' · Failed: '+(data.failed||0)+'. Check the history below for each recipient.');
+  const mode=data.sandbox?'Sandbox test only — no real phones were messaged.':'Live provider submission.';
+  status('parentSmsStatus',mode+' Accepted: '+(data.accepted||0)+' · Failed: '+(data.failed||0)+'. '+(data.note||''));
  }catch(err){status('parentSmsStatus','SMS could not be sent: '+(err.message||err))}
  finally{button.disabled=false}
 };
