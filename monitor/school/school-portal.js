@@ -74,10 +74,10 @@ async function loadSchoolMpesaSettings(){
 }
 $('schoolMpesaForm')?.addEventListener('submit',async e=>{
  e.preventDefault();
- const merchantType=$('mpesaMerchantType').value,shortcode=$('mpesaShortcode').value.trim(),recipientName=$('mpesaRecipientName').value.trim(),recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[\\s-]/g,'');
+ const merchantType=$('mpesaMerchantType').value,shortcode=$('mpesaShortcode').value.trim(),recipientName=$('mpesaRecipientName').value.trim(),recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[^0-9+]/g,'');
  if(!['paybill','till','send_money'].includes(merchantType)){status('schoolMpesaStatus','Choose PayBill, Till or Send Money to recipient.');return}
- if(merchantType==='send_money'&&!/^((\\+?254|0)7\\d{8})$/.test(recipientPhone)){status('schoolMpesaStatus','Enter a valid Kenyan M-Pesa recipient number, e.g. 0712345678 or 254712345678.');return}
- if(merchantType!=='send_money'&&!/^\\d{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
+ const phoneDigits=recipientPhone.replace(/^\\+/,''),validRecipient=(phoneDigits.startsWith('254')&&phoneDigits.length===12&&/^[0-9]+$/.test(phoneDigits))||(phoneDigits.length===10&&phoneDigits.startsWith('0')&&/^[0-9]+$/.test(phoneDigits));if(merchantType==='send_money'&&!validRecipient){status('schoolMpesaStatus','Enter a valid Kenyan M-Pesa recipient number, e.g. 0712345678 or 254712345678.');return}
+ if(merchantType!=='send_money'&&!/^[0-9]{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
  const b=$('schoolMpesaForm').querySelector('button[type="submit"]');b.disabled=true;
  try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode:merchantType==='send_money'?'':shortcode,recipientName:merchantType==='send_money'?recipientName:'',recipientPhone:merchantType==='send_money'?recipientPhone:'',accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
  status('schoolMpesaStatus',merchantType==='send_money'?'Send Money recipient details saved. Parents can send M-Pesa directly to this phone number.':'School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
