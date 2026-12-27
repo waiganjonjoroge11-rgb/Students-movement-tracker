@@ -60,7 +60,7 @@ service cloud.firestore {
         && request.resource.data.updatedBy == request.auth.uid
         && ((request.resource.data.merchantType == 'send_money'
           && request.resource.data.recipientPhone is string
-          && request.resource.data.recipientPhone.matches('^(\\+?254|0)7[0-9]{8}$'))
+          && request.resource.data.recipientPhone.matches('^(\+?254|0)7[0-9]{8}$'))
           || (request.resource.data.merchantType in ['paybill', 'till']
             && request.resource.data.shortcode is string
             && request.resource.data.shortcode.matches('^[0-9]{5,12}$')));
