@@ -313,6 +313,7 @@ async function saveDistanceSummary(studentId, studentName, endReason) {
   if (!currentUser || !driverProfile?.schoolId || !activeStudents.has(studentId)) return;
   const meter = studentDistance.get(studentId) || { distanceKm: 0 };
   const km = Math.round(Math.max(0, Number(meter.distanceKm) || 0) * 1000) / 1000;
+  if (km <= 0) return;
   await addDoc(collection(db, "movement_history"), {
     type: "transport-distance-summary", studentId, studentName,
     driverUid: currentUser.uid, schoolId: driverProfile.schoolId,
