@@ -52,9 +52,21 @@ service cloud.firestore {
       allow read: if isPrimaryAdmin() || (isSchoolManager() && schoolId == mySchoolId());
       allow create, update: if isSchoolManager() && schoolId == mySchoolId()
         && request.resource.data.schoolId == mySchoolId()
-        && request.resource.data.merchantType in ['paybill', 'till']
-        && request.resource.data.shortcode is string
-        && request.resource.data.shortcode.matches('^[0-9]{5,12}
+        && request.resource.data.merchantType in ['paybill', 'till', 'send_money']
+        && request.resource.data.accountName is string
+        && request.resource.data.accountReference is string
+        && request.resource.data.manualPaymentsEnabled is bool
+        && request.resource.data.stkPushEnabled == false
+        && request.resource.data.updatedBy == request.auth.uid
+        && ((request.resource.data.merchantType == 'send_money'
+          && request.resource.data.recipientPhone is string
+          && request.resource.data.recipientPhone.matches('^(\\+?254|0)7[0-9]{8}$'))
+          || (request.resource.data.merchantType in ['paybill', 'till']
+            && request.resource.data.shortcode is string
+            && request.resource.data.shortcode.matches('^[0-9]{5,12}$')));
+      allow delete: if isSchoolManager() && schoolId == mySchoolId();
+    }
+    match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
         || (isSchoolManager() && resource.data.schoolId == mySchoolId())
         // Parents may read only the child-minder profile assigned to one of
