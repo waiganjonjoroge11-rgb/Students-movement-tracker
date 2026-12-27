@@ -67,7 +67,6 @@ service cloud.firestore {
         || (isSchoolManager() && resource.data.schoolId == mySchoolId())
         // Parents may read only the child-minder profile assigned to one of
         // their own linked children, within the same school.
-        || (isDriver() && resource.data.role == 'parent' && resource.data.schoolId == profile().schoolId)
         || (isParent() && resource.data.role == 'child_minder'
           && resource.data.schoolId == profile().schoolId
           && resource.data.studentIds is list
