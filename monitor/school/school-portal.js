@@ -385,13 +385,37 @@ async function deleteSchoolStudent(student){
 }
 async function deleteSchoolAccount(person,role){
   const name=person.name||person.email||person.id;
-  if(!confirm('Permanently delete this '+role+' account ('+name+') from '+profile.schoolName+'? The Firebase login will be deleted too.'))return;
   const messageId=role==='driver'?'driverMsg':role==='child_minder'?'childMinderMsg':'parentMsg';
+  if(role==='child_minder'){
+    if(!confirm('Remove '+name+' from '+profile.schoolName+'? This removes the child minder school profile and access, and unassigns them from students and transport services. The Firebase Authentication login itself cannot be erased on the free Spark plan.'))return;
+    status(messageId,'Removing child minder from school…');
+    try{
+      const [studentSnap,serviceSnap]=await Promise.all([
+        getDocs(query(collection(db,'Students'),where('schoolId','==',profile.schoolId),where('childMinderUid','==',person.id))),
+        getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('childMinderUid','==',person.id)))
+      ]);
+      for(let i=0;i<studentSnap.docs.length;i+=400){
+        const batch=writeBatch(db);
+        studentSnap.docs.slice(i,i+400).forEach(d=>batch.update(d.ref,{childMinderUid:'',childMinderName:'',updatedAt:serverTimestamp()}));
+        await batch.commit();
+      }
+      for(let i=0;i<serviceSnap.docs.length;i+=400){
+        const batch=writeBatch(db);
+        serviceSnap.docs.slice(i,i+400).forEach(d=>batch.update(d.ref,{childMinderUid:'',childMinderName:'',updatedAt:serverTimestamp()}));
+        await batch.commit();
+      }
+      await deleteDoc(doc(db,'users',person.id));
+      status(messageId,'Child minder removed from school and access profile deleted. Firebase Authentication login remains because Spark does not support server-side account deletion.');
+      await refresh();await loadSchoolMovement();
+    }catch(err){status(messageId,'Could not remove child minder: '+(err.code?err.code+' — ':'')+(err.message||'Unknown error'))}
+    return;
+  }
+  if(!confirm('Permanently delete this '+role+' account ('+name+') from '+profile.schoolName+'?'))return;
   status(messageId,'Deleting '+role+' account…');
   try{
     if(!deleteSchoolUser){deleteSchoolUser=functionsSdk.httpsCallable(functionsSdk.getFunctions(app),'permanentlyDeleteSchoolUser');}
     await deleteSchoolUser({uid:person.id});
-    status(messageId,'The '+(role==='child_minder'?'child minder':role)+' account and login have been permanently deleted.');
+    status(messageId,'The '+role+' account and login have been permanently deleted.');
     await refresh();await loadSchoolMovement();
   }catch(err){status(messageId,'Could not delete '+role+': '+(err.message||'Unknown error'))}
 }
