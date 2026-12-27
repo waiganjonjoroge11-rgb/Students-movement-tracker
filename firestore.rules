@@ -59,7 +59,7 @@ service cloud.firestore {
         && request.resource.data.stkPushEnabled == false
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.shortcode is string
-        && request.resource.data.shortcode.matches('^[0-9]{5,12}
+        && request.resource.data.shortcode.matches('^[0-9]{5,12}$');
       allow delete: if isSchoolManager() && schoolId == mySchoolId();
     }
     match /users/{uid} {
