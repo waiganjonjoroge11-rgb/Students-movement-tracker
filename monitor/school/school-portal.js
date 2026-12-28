@@ -30,7 +30,7 @@ const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),second
 let deleteSchoolUser=null;
 let profile=null,students=[],drivers=[],parents=[],childMinders=[],emergencyUnsubscribe=null,emergencyInitialSnapshot=true,schoolEmergencies=[],notificationHistoryUnsubscribe=null,parentNotificationHistoryUnsubscribe=null,driverPhotosUnsubscribe=null;
 function status(id,msg){$(id).textContent=msg}
-async function uploadStudentPhoto(studentId,file,ownerUid=auth.currentUser?.uid){
+async function uploadStudentPhoto(studentId,file,ownerUid=auth.currentUser?.uid,photoKind='student'){
  if(!file)return '';
  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Use a JPG, PNG or WEBP image.');
  if(file.size>5*1024*1024)throw new Error('Student photo must be 5 MB or smaller.');
@@ -41,7 +41,7 @@ async function uploadStudentPhoto(studentId,file,ownerUid=auth.currentUser?.uid)
  const timer=setTimeout(()=>controller.abort(),60000);
  let response,result;
  try{
-  response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-file-owner-uid':ownerUid,'x-student-id':studentId,'x-school-id':profile.schoolId},body:file,signal:controller.signal});
+  response=await fetch(supabaseConfig.url+'/functions/v1/student-photo-upload',{method:'POST',headers:{'apikey':supabaseConfig.publishableKey,'Authorization':'Bearer '+token,'Content-Type':file.type,'x-file-name':file.name,'x-file-owner-uid':ownerUid,'x-student-id':studentId,'x-record-id':studentId,'x-photo-kind':photoKind,'x-school-id':profile.schoolId},body:file,signal:controller.signal});
   result=await response.json().catch(()=>({}));
  }catch(error){
   if(error.name==='AbortError')throw new Error('Photo upload timed out after 60 seconds. Your student record is saved; choose the photo again and retry.');
@@ -601,11 +601,11 @@ $('schoolTransportForm').onsubmit=async e=>{
  try{if(editingTransportServiceId){
    if(!editingTransportService||editingTransportService.id!==editingTransportServiceId||editingTransportService.schoolId!==schoolId)throw new Error('The selected service could not be verified for this school. Refresh services and try again.');
    await updateDoc(doc(db,'transport_services',editingTransportServiceId),{...data,active:editingTransportService.active!==false});
-   const carPhoto=$('schoolTransportPhoto').files?.[0];if(carPhoto){status('schoolTransportMsg','Service details saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(editingTransportServiceId,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',editingTransportServiceId),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()})}
+   const carPhoto=$('schoolTransportPhoto').files?.[0];if(carPhoto){status('schoolTransportMsg','Service details saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(editingTransportServiceId,carPhoto,auth.currentUser.uid,'vehicle');await updateDoc(doc(db,'transport_services',editingTransportServiceId),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()})}
   }else{
    const created=await addDoc(collection(db,'transport_services'),{...data,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
    const carPhoto=$('schoolTransportPhoto').files?.[0];
-   if(carPhoto){status('schoolTransportMsg','Transport service saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(created.id,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',created.id),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()});}
+   if(carPhoto){status('schoolTransportMsg','Transport service saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(created.id,carPhoto,auth.currentUser.uid,'vehicle');await updateDoc(doc(db,'transport_services',created.id),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()});}
   }
   await updateDoc(doc(db,'users',driverUid),{vehicle:data.vehicle,driverVehicle:data.vehicle,vehicleRegistration:data.registration,registration:data.registration,updatedAt:serverTimestamp()});
   status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'):'Transport service created successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'));resetSchoolTransportForm();await refreshTransportServices();
