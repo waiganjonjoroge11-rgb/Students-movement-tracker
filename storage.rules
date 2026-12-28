@@ -5,9 +5,25 @@ service firebase.storage {
     function isAdmin() {
       return signedIn() && request.auth.token.email == "waiganjoinfinix@gmail.com";
     }
+    function userProfile(uid) {
+      return firestore.get(/databases/(default)/documents/users/$(uid)).data;
+    }
+    function isSchoolManagerFor(schoolId) {
+      return signedIn()
+        && userProfile(request.auth.uid).role == "school_management"
+        && userProfile(request.auth.uid).active != false
+        && userProfile(request.auth.uid).schoolId == schoolId;
+    }
+    function isParentForSchool(schoolId, uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && userProfile(uid).role == "parent"
+        && userProfile(uid).active != false
+        && userProfile(uid).schoolId == schoolId;
+    }
     function isOwnDriver(uid) {
       return signedIn() && request.auth.uid == uid
-        && firestore.get(/databases/(default)/documents/users/$(uid)).data.role == "driver";
+        && userProfile(uid).role == "driver";
     }
     match /driver-photos/{uid}/{fileName} {
       allow read: if signedIn();
@@ -15,6 +31,18 @@ service firebase.storage {
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow delete: if isAdmin() || isOwnDriver(uid);
+    }
+    match /payment-receipts/{schoolId}/{parentUid}/{submissionId}/{fileName} {
+      allow create: if isParentForSchool(schoolId, parentUid)
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('(image/(jpeg|png|webp)|application/pdf)')
+        && request.resource.metadata.schoolId == schoolId
+        && request.resource.metadata.parentUid == parentUid
+        && request.resource.metadata.submissionId == submissionId;
+      allow read: if isParentForSchool(schoolId, parentUid)
+        || isSchoolManagerFor(schoolId)
+        || isAdmin();
+      allow update, delete: if false;
     }
   }
 }
