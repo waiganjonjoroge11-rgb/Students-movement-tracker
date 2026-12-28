@@ -58,8 +58,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /parent_payment_submissions/{submissionId} {
-      // A parent may submit a receipt only for their own linked child and school.
-      // School managers can read and update only their own school's submissions.
+      // Parents submit Pochi receipts only for their own linked child and school.
       allow create: if isParent()
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.schoolId == profile().schoolId
@@ -381,7 +380,8 @@ service cloud.firestore {
         && !('verifiedBy' in request.resource.data)
         && !('verifiedAt' in request.resource.data);
       allow read: if isPrimaryAdmin()
-        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
+        || (isParent() && resource.data.parentUid == request.auth.uid
+          && resource.data.schoolId == profile().schoolId)
         || (isSchoolManager() && resource.data.schoolId == mySchoolId());
       allow update: if isSchoolManager()
         && resource.data.schoolId == mySchoolId()
