@@ -78,6 +78,417 @@ service cloud.firestore {
         && request.resource.data.receiptCode is string
         && request.resource.data.receiptCode.matches('^[A-Z0-9]{8,20}$')
         && request.resource.data.parentPhone is string
+        && request.resource.data.receiptImagePath is string
+        && request.resource.data.receiptImagePath.matches('^payment-receipts/' + profile().schoolId + '/' + request.auth.uid + '/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+
+        && !('verifiedBy' in request.resource.data)
+        && !('verifiedAt' in request.resource.data);
+      allow read: if isPrimaryAdmin()
+        || (isParent()
+          && resource.data.parentUid == request.auth.uid
+          && resource.data.schoolId == profile().schoolId)
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId());
+      allow update: if isSchoolManager()
+        && resource.data.schoolId == mySchoolId()
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','verifiedBy','verifiedAt'])
+        && request.resource.data.status in ['verified','rejected']
+        && request.resource.data.verifiedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /school_payment_settings/{schoolId} {
+      // School managers may publish only their own school's receiving instructions.
+      // Parents can read the instructions for their own school, but cannot change them.
+      allow read: if isPrimaryAdmin() || (isSchoolManager() && schoolId == mySchoolId()) || (isParent() && profile().schoolId is string && schoolId == profile().schoolId);
+      allow create, update: if isSchoolManager() && schoolId == mySchoolId()
+        && request.resource.data.schoolId == mySchoolId()
+        && request.resource.data.merchantType in ['paybill', 'till', 'send_money', 'pochi']
+        && request.resource.data.accountName is string
+        && request.resource.data.accountReference is string
+        && request.resource.data.manualPaymentsEnabled is bool
+        && request.resource.data.stkPushEnabled == false
+        && request.resource.data.updatedBy == request.auth.uid
+        && (
+          (request.resource.data.merchantType in ['paybill', 'till']
+            && request.resource.data.shortcode is string
+            && request.resource.data.shortcode.matches('^[0-9]{5,12}$'))
+          ||
+          (request.resource.data.merchantType in ['send_money', 'pochi']
+            && request.resource.data.shortcode == ''
+            && request.resource.data.recipientName is string
+            && request.resource.data.recipientPhone is string
+            && request.resource.data.recipientPhone.matches('^(07|01)[0-9]{8}$|^254(7|1)[0-9]{8}$'))
+        );
+      allow delete: if isSchoolManager() && schoolId == mySchoolId();
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        // Parents may read only the child-minder profile assigned to one of
+        // their own linked children, within the same school.
+        || (isParent() && resource.data.role == 'child_minder'
+          && resource.data.schoolId == profile().schoolId
+          && resource.data.studentIds is list
+          && resource.data.studentIds.hasAny(profile().studentIds)));
+      allow create: if isAdmin()
+        || (isSchoolManager() && request.resource.data.schoolId == mySchoolId()
+          && request.resource.data.role in ['driver', 'parent', 'child_minder']);
+      allow update: if isAdmin()
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId()
+          && request.resource.data.schoolId == resource.data.schoolId
+          && request.resource.data.role == resource.data.role)
+        || (signedIn() && request.auth.uid == uid && resource.data.role in ['driver', 'child_minder']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPath', 'updatedAt']));
+      allow delete: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId() && resource.data.role in ['child_minder', 'parent']);
+    }
+    match /users/{uid}/hidden_activity/{activityKey} {
+      // Parents may hide their own activity-log entries without deleting the school's original records.
+      allow read, delete: if signedIn() && request.auth.uid == uid && isParent();
+      allow create: if signedIn() && request.auth.uid == uid && isParent()
+        && request.resource.data.activityKey == activityKey;
+      allow update: if false;
+    }
+    match /users/{uid}/transport_payment_preferences/{serviceId} {
+      // A parent may save and read their own preferred payment method for a transport service.
+      allow read: if signedIn() && request.auth.uid == uid && isParent();
+      allow create, update: if signedIn() && request.auth.uid == uid && isParent()
+        && request.resource.data.method in ['cash', 'mpesa']
+        && request.resource.data.transportServiceId == serviceId
+        && request.resource.data.schoolId == profile().schoolId;
+      allow delete: if signedIn() && request.auth.uid == uid && isParent();
+    }
+    match /users/{uid}/fcmTokens/{tokenId} {
+      allow read: if signedIn() && request.auth.uid == uid && isParent();
+      allow create, update: if signedIn() && request.auth.uid == uid && isParent()
+        && request.resource.data.token == tokenId;
+      allow delete: if signedIn() && request.auth.uid == uid && isParent();
+    }
+    match /driver_public_profiles/{driverUid} {
+      allow read: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isParent() && resource.data.schoolId == profile().schoolId)
+        || (isDriver() && driverUid == request.auth.uid);
+      allow create: if isAdmin() || (isSchoolManager() && request.resource.data.schoolId == mySchoolId())
+        || (isDriver() && driverUid == request.auth.uid && request.resource.data.schoolId == profile().schoolId);
+      // A driver may change only the photo URL on their own existing public profile.
+      // This does not require schoolId to be present and cannot alter identity or school assignment.
+      allow update: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && driverUid == request.auth.uid
+          && request.resource.data.schoolId == resource.data.schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name','email','phone','vehicle','staffNumber','licenceNumber','licenceExpiry','route','photoURL','updatedAt'
+          ]));
+      allow delete: if isAdmin() || (isSchoolManager() && resource.data.schoolId == mySchoolId());
+    }
+    match /Students/{studentId} {
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId
+        && (resource.data.driverUid == request.auth.uid || resource.data.assignedDriverUid == request.auth.uid))
+        || (isChildMinder() && resource.data.schoolId == profile().schoolId
+          && resource.data.childMinderUid == request.auth.uid)
+        || linkedStudent(studentId);
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
+        && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
+    match /attendance/{recordId} {
+      allow create: if isAdmin() || ((isDriver() || isChildMinder()) && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId)
+        || schoolOwnedCreate();
+      allow read: if isAdmin() || sameSchool(resource.data)
+        || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId && resource.data.driverUid == request.auth.uid);
+      allow update, delete: if isAdmin() || sameSchool(resource.data);
+    }
+    match /pickup_records/{recordId} {
+      allow create: if isAdmin() || (request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && canRecordStudent(request.resource.data.studentId))
+        || (isChildMinder() && request.resource.data.driverUid == request.auth.uid
+          && request.resource.data.schoolId == profile().schoolId
+          && canRecordStudent(request.resource.data.studentId))
+        || schoolOwnedCreate();
+      allow read: if isAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.schoolId == profile().schoolId && resource.data.driverUid == request.auth.uid)
+        || linkedStudent(resource.data.studentId);
+      allow update: if isAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverPhotoURL']));
+      allow delete: if isAdmin() || sameSchool(resource.data) || linkedStudent(resource.data.studentId);
+    }
+    match /movement_history/{recordId} {
+      allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId)
+        || (isChildMinder() && request.resource.data.driverUid == request.auth.uid
+          && request.resource.data.schoolId == profile().schoolId
+          && (!('studentId' in request.resource.data) || canRecordStudent(request.resource.data.studentId)))
+        || schoolOwnedCreate();
+      allow read: if isAdmin() || sameSchool(resource.data)
+        || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId && resource.data.driverUid == request.auth.uid)
+        || linkedStudent(resource.data.studentId);
+      allow update: if isAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverPhotoURL']));
+      allow delete: if isAdmin() || sameSchool(resource.data);
+    }
+    match /students/{studentId} {
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data) || (isDriver() && resource.data.schoolId == profile().schoolId);
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data) && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
+    match /parent_notifications/{notificationId} {
+      allow create: if isSchoolManager()
+        && request.resource.data.schoolId == mySchoolId()
+        && request.resource.data.parentUid is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.parentUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.role == 'parent'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.schoolId == mySchoolId()
+        && request.resource.data.sentBy == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+        && (request.resource.data.studentId == ''
+          || (request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds
+            && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+            && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == mySchoolId()));
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow update: if false;
+    }
+    match /parent_messages/{messageId} {
+      allow create: if isParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.status == 'unread'
+        && request.resource.data.subject is string
+        && request.resource.data.message is string
+        && request.resource.data.studentId is string
+        && request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.studentIds
+        && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+        && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == profile().schoolId;
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isParent() && resource.data.parentUid == request.auth.uid);
+      allow update: if isSchoolManager()
+        && resource.data.schoolId == mySchoolId()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','readAt','readBy'])
+        && request.resource.data.status == 'read'
+        && request.resource.data.readBy == request.auth.uid;
+      allow delete: if isSchoolManager() && resource.data.schoolId == mySchoolId();
+    }
+    match /parent_sms_logs/{logId} {
+      // SMS logs are written only by the trusted Cloud Function (Admin SDK).
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data);
+      allow create, update, delete: if false;
+    }
+    match /school_driver_notifications/{notificationId} {
+      allow create: if (
+        isSchoolManager()
+        && request.resource.data.schoolId == mySchoolId()
+        && request.resource.data.driverUid is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == mySchoolId()
+        && request.resource.data.sentBy == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+        && (!('pickupPin' in request.resource.data) || (request.resource.data.pickupPin == true
+          && request.resource.data.pickupLatitude is number
+          && request.resource.data.pickupLongitude is number
+          && request.resource.data.pickupLatitude >= -90 && request.resource.data.pickupLatitude <= 90
+          && request.resource.data.pickupLongitude >= -180 && request.resource.data.pickupLongitude <= 180))
+      ) || (
+        isParent()
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.sentBy == request.auth.uid
+        && request.resource.data.driverUid is string
+        && request.resource.data.studentId is string
+        && linkedStudent(request.resource.data.studentId)
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == profile().schoolId
+        && (
+          (exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+            && (get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.assignedDriverUid == request.resource.data.driverUid
+              || get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.driverUid == request.resource.data.driverUid))
+          || (request.resource.data.transportServiceId is string
+            && exists(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId))
+            && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.schoolId == profile().schoolId
+            && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.driverUid == request.resource.data.driverUid
+            && request.resource.data.studentId in get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.studentIds)
+        )
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+      );
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+      allow update: if isDriver()
+        && resource.data.schoolId == profile().schoolId
+        && resource.data.driverUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt','acknowledged','acknowledgedAt','acknowledgedBy'])
+        && request.resource.data.acknowledged == true
+        && request.resource.data.acknowledgedBy == request.auth.uid;
+      allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+    }
+    match /driver_school_photos/{photoId} {
+      allow create: if isDriver()
+        && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.photoURL is string
+        && request.resource.data.photoPath is string
+        && request.resource.data.caption is string;
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+      allow update: if false;
+      allow delete: if (isSchoolManager() && resource.data.schoolId == mySchoolId())
+        || (isDriver() && resource.data.schoolId == profile().schoolId
+          && resource.data.driverUid == request.auth.uid);
+    }
+    match /emergency_alerts/{alertId} {
+      allow create: if isDriver()
+        && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.status == 'open';
+      allow read: if isAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.driverUid == request.auth.uid
+          && resource.data.schoolId == profile().schoolId);
+      allow update: if isAdmin() || (sameSchool(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'acknowledged', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName'])
+        && request.resource.data.status == 'acknowledged');
+      allow delete: if isAdmin() || sameSchool(resource.data);
+    }
+    match /movements/{movementId} {
+      allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId) || schoolOwnedCreate();
+      allow read: if isAdmin() || sameSchool(resource.data)
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
+      allow update, delete: if isAdmin() || sameSchool(resource.data);
+    }
+    function parentAssignedTransport(data) {
+      // A parent may read a service linked by parent UID, or by one of the
+      // child IDs on the parent's own profile. Keep the UID branch independent
+      // of studentIds so valid parentUids queries are not denied unnecessarily.
+      return isParent()
+        && profile().schoolId is string
+        && data.schoolId == profile().schoolId
+        && ((data.parentUids is list && request.auth.uid in data.parentUids)
+          || (profile().studentIds is list
+            && data.studentIds is list
+            && data.studentIds.hasAny(profile().studentIds)));
+    }
+    match /school_vehicles/{vehicleId} {
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isParent() && resource.data.schoolId == profile().schoolId && resource.data.active == true)
+        || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
+          && (!('driverUid' in resource.data) || resource.data.driverUid == request.auth.uid));
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
+        && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
+    match /transport_services/{serviceId} {
+      allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || parentAssignedTransport(resource.data)
+        || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
+          && (resource.data.driverUid == request.auth.uid || resource.data.childMinderUid == request.auth.uid));
+      allow create: if isPrimaryAdmin() || schoolOwnedCreate();
+      allow update: if isPrimaryAdmin() || (sameSchool(resource.data)
+        && request.resource.data.schoolId == resource.data.schoolId);
+      allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
+    }
+    match /parent_route_preferences/{preferenceId} {
+      // Parents can save and reuse their linked child's addresses; school managers
+      // can view saved pickup/drop-off requests for their own school.
+      allow read: if (isParent()
+        && resource.data.parentUid == request.auth.uid
+        && linkedStudent(resource.data.studentId))
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId());
+      allow create, update: if isParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.studentId is string
+        && linkedStudent(request.resource.data.studentId)
+        && request.resource.data.pickupAddress is string
+        && request.resource.data.schoolAddress is string;
+      allow delete: if isParent()
+        && resource.data.parentUid == request.auth.uid
+        && linkedStudent(resource.data.studentId);
+    }
+    match /parent_call_directory/{parentUid} {
+      allow read: if isDriver() && resource.data.schoolId == profile().schoolId;
+      allow create, update: if isParent() && request.auth.uid == parentUid
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.studentIds is list
+        && request.resource.data.studentIds == profile().studentIds
+        && request.resource.data.parentName is string;
+      allow delete: if isParent() && request.auth.uid == parentUid;
+    }
+    match /voice_calls/{callId} {
+      // Existing driver-to-parent calls.
+      allow create: if isDriver()
+        && request.resource.data.callerUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.parentUid is string
+        && request.resource.data.studentId is string
+        && request.resource.data.status == 'ringing'
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.parentUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.role == 'parent'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.active != false
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
+        && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+        && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == profile().schoolId
+        && (
+          get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.parentUid == request.resource.data.parentUid
+          || (get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds is list
+            && request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds)
+          || (exists(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid))
+            && get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
+            && request.resource.data.studentId in get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.studentIds)
+        )
+        // Primary admin can call an active driver in their assigned school.
+        || (isPrimaryAdmin()
+          && request.resource.data.callerUid == request.auth.uid
+          && request.resource.data.callerRole == 'primary_admin'
+          && request.resource.data.driverUid is string
+          && request.resource.data.schoolId is string
+          && request.resource.data.status == 'ringing'
+          && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.active != false
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == request.resource.data.schoolId);
+      allow read: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
+        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
+        || (isPrimaryAdmin() && resource.data.callerUid == request.auth.uid && resource.data.callerRole == 'primary_admin')
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.callerRole == 'primary_admin' && resource.data.schoolId == profile().schoolId);
+      allow update: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','status','endedAt']))
+        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','acceptedAt','endedAt']))
+        || (isPrimaryAdmin() && resource.data.callerUid == request.auth.uid && resource.data.callerRole == 'primary_admin'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','status','endedAt']))
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.callerRole == 'primary_admin'
+          && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','acceptedAt','endedAt']));
+      allow delete: if false;
+      match /{signalCollection}/{signalId} {
+        allow read, create: if signalCollection in ['callerCandidates','calleeCandidates']
+          && ((isDriver() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerUid == request.auth.uid)
+            || (isParent() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.parentUid == request.auth.uid)
+            || (isPrimaryAdmin() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerRole == 'primary_admin'
+              && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerUid == request.auth.uid)
+            || (isDriver() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.driverUid == request.auth.uid
+              && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerRole == 'primary_admin'));
+        allow update, delete: if false;
+      }
+    }
+  }
+}
+)
         && request.resource.data.status == 'pending'
         && !('verifiedBy' in request.resource.data)
         && !('verifiedAt' in request.resource.data);
