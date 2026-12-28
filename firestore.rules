@@ -78,7 +78,7 @@ service cloud.firestore {
         && request.resource.data.receiptCode is string
         && request.resource.data.receiptCode.matches('^[A-Z0-9]{8,20}$')
         && request.resource.data.parentPhone is string
-        && request.resource.data.parentPhone.matches('^(0[17][0-9]{8}|254[17][0-9]{8}|\\+254[17][0-9]{8})
+        && request.resource.data.parentPhone.matches('^(0[17][0-9]{8}|254[17][0-9]{8}|\\+254[17][0-9]{8})')
         && !('verifiedBy' in request.resource.data)
         && !('verifiedAt' in request.resource.data);
       allow read: if isPrimaryAdmin()
@@ -487,22 +487,6 @@ service cloud.firestore {
     }
   }
 }
-)
-        && !('verifiedBy' in request.resource.data)
-        && !('verifiedAt' in request.resource.data);
-      allow read: if isPrimaryAdmin()
-        || (isParent()
-          && resource.data.parentUid == request.auth.uid
-          && resource.data.schoolId == profile().schoolId)
-        || ((isSchoolManager() || isSchoolAdmin()) && resource.data.schoolId == mySchoolId());
-      allow update: if (isSchoolManager() || isSchoolAdmin())
-        && resource.data.schoolId == mySchoolId()
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','verifiedBy','verifiedAt'])
-        && request.resource.data.status in ['verified','rejected']
-        && request.resource.data.verifiedBy == request.auth.uid;
-      allow delete: if false;
-    }
     match /school_payment_settings/{schoolId} {
       // School managers may publish only their own school's receiving instructions.
       // Parents can read the instructions for their own school, but cannot change them.
