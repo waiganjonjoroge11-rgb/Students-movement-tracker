@@ -607,7 +607,7 @@ $('schoolTransportForm').onsubmit=async e=>{
    const carPhoto=$('schoolTransportPhoto').files?.[0];
    if(carPhoto){status('schoolTransportMsg','Transport service saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(created.id,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',created.id),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()});}
   }
-  await updateDoc(doc(db,'users',driverUid),{vehicle:data.vehicle,driverVehicle:data.vehicle,vehicleRegistration:data.registration,registration:data.registration,assignedTransportServiceId:editingTransportServiceId||'linked-on-create',updatedAt:serverTimestamp()});
+  await updateDoc(doc(db,'users',driverUid),{vehicle:data.vehicle,driverVehicle:data.vehicle,vehicleRegistration:data.registration,registration:data.registration,updatedAt:serverTimestamp()});
   status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'):'Transport service created successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'));resetSchoolTransportForm();await refreshTransportServices();
  }catch(err){status('schoolTransportMsg','Could not save transport service: '+(err.code||err.message))}
  finally{btn.disabled=false}
