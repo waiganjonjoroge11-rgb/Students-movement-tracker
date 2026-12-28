@@ -424,6 +424,7 @@ service cloud.firestore {
       allow delete: if isParent() && request.auth.uid == parentUid;
     }
     match /voice_calls/{callId} {
+      // Existing driver-to-parent calls.
       allow create: if isDriver()
         && request.resource.data.callerUid == request.auth.uid
         && request.resource.data.schoolId == profile().schoolId
@@ -443,18 +444,40 @@ service cloud.firestore {
           || (exists(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid))
             && get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
             && request.resource.data.studentId in get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.studentIds)
-        );
+        )
+        // Primary admin can call an active driver in their assigned school.
+        || (isPrimaryAdmin()
+          && request.resource.data.callerUid == request.auth.uid
+          && request.resource.data.callerRole == 'primary_admin'
+          && request.resource.data.driverUid is string
+          && request.resource.data.schoolId is string
+          && request.resource.data.status == 'ringing'
+          && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.active != false
+          && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == request.resource.data.schoolId);
       allow read: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
-        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
+        || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
+        || (isPrimaryAdmin() && resource.data.callerUid == request.auth.uid && resource.data.callerRole == 'primary_admin')
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.callerRole == 'primary_admin' && resource.data.schoolId == profile().schoolId);
       allow update: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','status','endedAt']))
         || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','acceptedAt','endedAt']))
+        || (isPrimaryAdmin() && resource.data.callerUid == request.auth.uid && resource.data.callerRole == 'primary_admin'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','status','endedAt']))
+        || (isDriver() && resource.data.driverUid == request.auth.uid && resource.data.callerRole == 'primary_admin'
+          && resource.data.schoolId == profile().schoolId
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','acceptedAt','endedAt']));
       allow delete: if false;
       match /{signalCollection}/{signalId} {
         allow read, create: if signalCollection in ['callerCandidates','calleeCandidates']
           && ((isDriver() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerUid == request.auth.uid)
-            || (isParent() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.parentUid == request.auth.uid));
+            || (isParent() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.parentUid == request.auth.uid)
+            || (isPrimaryAdmin() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerRole == 'primary_admin'
+              && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerUid == request.auth.uid)
+            || (isDriver() && get(/databases/$(database)/documents/voice_calls/$(callId)).data.driverUid == request.auth.uid
+              && get(/databases/$(database)/documents/voice_calls/$(callId)).data.callerRole == 'primary_admin'));
         allow update, delete: if false;
       }
     }
