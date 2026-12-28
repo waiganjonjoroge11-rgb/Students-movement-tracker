@@ -58,7 +58,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /parent_payment_submissions/{submissionId} {
-      // Parents submit Pochi receipts only for their own linked child and school.
+      // Parents submit manual M-Pesa receipts only for their own linked child and school.
       allow create: if isParent()
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.schoolId == profile().schoolId
@@ -79,15 +79,15 @@ service cloud.firestore {
         && request.resource.data.receiptCode.matches('^[A-Z0-9]{8,20}$')
         && request.resource.data.parentPhone is string
         && request.resource.data.receiptImagePath is string
-        && request.resource.data.receiptImagePath.matches('^payment-receipts/' + profile().schoolId + '/' + request.auth.uid + '/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+
+        && request.resource.data.receiptImagePath.matches('^payment-receipts/' + profile().schoolId + '/' + request.auth.uid + '/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$')
         && !('verifiedBy' in request.resource.data)
         && !('verifiedAt' in request.resource.data);
       allow read: if isPrimaryAdmin()
         || (isParent()
           && resource.data.parentUid == request.auth.uid
           && resource.data.schoolId == profile().schoolId)
-        || (isSchoolManager() && resource.data.schoolId == mySchoolId());
-      allow update: if isSchoolManager()
+        || ((isSchoolManager() || isSchoolAdmin()) && resource.data.schoolId == mySchoolId());
+      allow update: if (isSchoolManager() || isSchoolAdmin())
         && resource.data.schoolId == mySchoolId()
         && resource.data.status == 'pending'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','verifiedBy','verifiedAt'])
