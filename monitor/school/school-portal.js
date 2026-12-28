@@ -64,7 +64,12 @@ function updateSchoolMpesaReceivingFields(){
 $('mpesaMerchantType')?.addEventListener('change',updateSchoolMpesaReceivingFields);
 async function loadSchoolMpesaSettings(){
  if(!$('schoolMpesaForm')||!profile?.schoolId)return;
- try{const snap=await getDoc(doc(db,'school_payment_settings',profile.schoolId));const d=snap.exists()?snap.data():{};
+ try{const settingsRef=doc(db,'school_payment_settings',profile.schoolId);const snap=await getDoc(settingsRef);let d=snap.exists()?snap.data():{};
+ const schoolKey=String(profile.schoolName||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(schoolKey==='noblegateinternationalacademy'&&!snap.exists()){
+  d={schoolId:profile.schoolId,merchantType:'send_money',shortcode:'',recipientName:'Noble Gate International Academy',recipientPhone:'0707213059',accountName:'Noble Gate International Academy',accountReference:'SCHOOL FEES',manualPaymentsEnabled:true,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+  await setDoc(settingsRef,d);
+ }
  $('mpesaMerchantType').value=['paybill','till','send_money'].includes(d.merchantType)?d.merchantType:'paybill';
  $('mpesaShortcode').value=d.shortcode||'';$('mpesaRecipientName').value=d.recipientName||'';$('mpesaRecipientPhone').value=d.recipientPhone||'';
  $('mpesaAccountName').value=d.accountName||profile.schoolName||'';$('mpesaAccountReference').value=d.accountReference||'';
