@@ -28,7 +28,7 @@ async function diagnoseFirebaseAuth(){
 }
 const secondaryApp=initializeApp(firebaseConfig,'school-account-creator'),secondaryAuth=getAuth(secondaryApp);
 let deleteSchoolUser=null;
-let profile=null,students=[],drivers=[],parents=[],childMinders=[],emergencyUnsubscribe=null,emergencyInitialSnapshot=true,schoolEmergencies=[],notificationHistoryUnsubscribe=null,parentNotificationHistoryUnsubscribe=null,driverPhotosUnsubscribe=null;
+let profile=null,students=[],drivers=[],parents=[],childMinders=[],emergencyUnsubscribe=null,emergencyInitialSnapshot=true,schoolEmergencies=[],notificationHistoryUnsubscribe=null,parentNotificationHistoryUnsubscribe=null,driverPhotosUnsubscribe=null,parentRouteRequestUnsubscribe=null;
 function status(id,msg){$(id).textContent=msg}
 async function uploadStudentPhoto(studentId,file,ownerUid=auth.currentUser?.uid,photoKind='student'){
  if(!file)return '';
@@ -140,7 +140,7 @@ async function loadSchoolProfile(user){
  await loadSchoolMpesaSettings();
  await loadSchoolPaymentSubmissions();
  try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Signed in successfully. School records could not load yet: '+e.message)}
- startEmergencyListener();startDriverPhotoListener();startDriverNotificationHistory();startParentNotificationHistory();startParentSmsHistory();
+ startEmergencyListener();startDriverPhotoListener();startDriverNotificationHistory();startParentNotificationHistory();startParentRouteRequestListener();startParentSmsHistory();
  try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)}
  $('signin').disabled=false;
 }
@@ -152,6 +152,7 @@ onAuthStateChanged(auth,async user=>{
   profile=null;
   if(notificationHistoryUnsubscribe){notificationHistoryUnsubscribe();notificationHistoryUnsubscribe=null;}
   if(parentNotificationHistoryUnsubscribe){parentNotificationHistoryUnsubscribe();parentNotificationHistoryUnsubscribe=null;}
+  if(parentRouteRequestUnsubscribe){parentRouteRequestUnsubscribe();parentRouteRequestUnsubscribe=null;}
   $('login').hidden=false;$('app').hidden=true;$('logout').hidden=true;$('retrySchoolProfile').hidden=true;$('signin').disabled=false;return;
  }
  await loadSchoolProfile(user);
@@ -173,6 +174,27 @@ function startParentNotificationHistory(){
    card.append(h,body,meta,del);box.append(card)
   })
  },err=>{box.textContent='Could not load parent notification history: '+err.message})
+}
+function startParentRouteRequestListener(){
+ if(parentRouteRequestUnsubscribe){parentRouteRequestUnsubscribe();parentRouteRequestUnsubscribe=null}
+ const box=$('schoolParentRouteRequests');if(!box)return;
+ const q=query(collection(db,'parent_route_preferences'),where('schoolId','==',profile.schoolId),limit(100));
+ parentRouteRequestUnsubscribe=onSnapshot(q,snap=>{
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.updatedAt?.toMillis?.()||0)-(a.updatedAt?.toMillis?.()||0));
+  $('parentRouteRequestCount').textContent=rows.length+' saved';
+  box.replaceChildren();
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No parents have saved pickup and drop-off locations yet.';box.append(p);return}
+  rows.forEach(r=>{
+   const card=document.createElement('article');card.style.cssText='border:1px solid #cfe5d5;border-radius:10px;padding:12px;margin:10px 0;background:#f8fcf8';
+   const title=document.createElement('h3');title.textContent=(r.studentName||'Student')+' — pickup & drop-off saved';
+   const parent=document.createElement('p');parent.textContent='Parent: '+(r.parentName||'Parent')+' · '+(r.parentPhone||r.parentEmail||'Contact not supplied');
+   const pickup=document.createElement('p');pickup.textContent='Pickup: '+(r.pickupAddress||'Not supplied');
+   const dropoff=document.createElement('p');dropoff.textContent='School / drop-off: '+(r.schoolAddress||'Not supplied');
+   const fee=document.createElement('p');fee.textContent=Number(r.estimatedDailyChargeKES)>0?'Estimated daily round-trip charge: KSh '+Number(r.estimatedDailyChargeKES).toLocaleString():'Daily charge: parent has not calculated a route yet.';
+   const when=document.createElement('p');when.className='muted small';when.textContent='Last saved: '+(r.updatedAt?.toDate?.()?.toLocaleString?.()||'Just now');
+   card.append(title,parent,pickup,dropoff,fee,when);box.append(card);
+  });
+ },err=>{box.textContent='Could not load saved parent routes: '+err.message});
 }
 function populateParentNotificationTargets(){
  const select=$('parentNotificationTarget');if(!select)return;
