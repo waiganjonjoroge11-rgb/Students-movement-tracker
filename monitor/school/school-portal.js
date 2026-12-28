@@ -702,27 +702,42 @@ function openStudentEditor(student){
  $('studentEditPanel').hidden=false;
  $('studentEditPanel').scrollIntoView({behavior:'smooth',block:'start'});
 }
-$('editStudentPhoto').onchange=()=>{const file=$('editStudentPhoto').files?.[0],preview=$('editStudentPhotoPreview');if(!file){preview.hidden=true;return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status('studentEditMsg','Use JPG, PNG or WEBP up to 5 MB.');$('editStudentPhoto').value='';preview.hidden=true;return}preview.src=URL.createObjectURL(file);preview.hidden=false};
+let editStudentPhotoObjectUrl='';
+$('editStudentPhoto').onchange=()=>{const file=$('editStudentPhoto').files?.[0],preview=$('editStudentPhotoPreview');if(editStudentPhotoObjectUrl){URL.revokeObjectURL(editStudentPhotoObjectUrl);editStudentPhotoObjectUrl=''}if(!file){const existing=editingSchoolStudent?studentPhotoUrl(editingSchoolStudent):'';if(existing){preview.src=existing;preview.hidden=false}else{preview.removeAttribute('src');preview.hidden=true}return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status('studentEditMsg','Choose a JPG, PNG or WEBP image up to 5 MB.');$('editStudentPhoto').value='';preview.hidden=true;return}editStudentPhotoObjectUrl=URL.createObjectURL(file);preview.onerror=()=>{status('studentEditMsg','The selected photo preview could not be displayed. Choose another JPG, PNG or WEBP image.');preview.hidden=true};preview.onload=()=>{status('studentEditMsg','Photo preview ready. Save student changes to upload it.');preview.hidden=false};preview.src=editStudentPhotoObjectUrl;preview.hidden=false};
 $('cancelStudentEdit').onclick=()=>{$('studentEditForm').reset();$('studentEditPanel').hidden=true;editingSchoolStudent=null;status('studentEditMsg','')};
 $('studentEditForm').onsubmit=async e=>{
- e.preventDefault();const b=$('studentEditForm').querySelector('button[type="submit"]');
+ e.preventDefault();
+ const b=$('studentEditForm').querySelector('button[type="submit"]');
  if(!editingSchoolStudent||editingSchoolStudent.schoolId!==profile?.schoolId){status('studentEditMsg','Student school ownership could not be verified. Refresh and try again.');return}
  const st=editingSchoolStudent,file=$('editStudentPhoto').files?.[0];b.disabled=true;
+ let photoUploaded=false;
  try{
-  const monthlyTransportFeeKES=Number($('editStudentMonthlyFee').value);if(!Number.isSafeInteger(monthlyTransportFeeKES)||monthlyTransportFeeKES<1)throw new Error('Enter a valid monthly transport fee in whole KSh.');
+  const monthlyTransportFeeKES=Number($('editStudentMonthlyFee').value);
+  if(!Number.isSafeInteger(monthlyTransportFeeKES)||monthlyTransportFeeKES<1)throw new Error('Enter a valid monthly transport fee in whole KSh.');
   const changes={name:$('editStudentName').value.trim(),className:$('editStudentClass').value.trim(),route:$('editStudentRoute').value.trim(),parentContact:$('editStudentParentContact').value.trim(),monthlyTransportFeeKES,driverUid:$('editStudentDriver').value||'',assignedDriverUid:$('editStudentDriver').value||'',updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid};
   if(!changes.name)throw new Error('Student name is required.');
-  status('studentEditMsg','Saving student details…');
-  await updateDoc(doc(db,'Students',st.id),changes);
   if(file){
-   status('studentEditMsg','Student details saved. Uploading photo…');
-   const uploaded=await uploadStudentPhoto(st.id,file,auth.currentUser.uid);
-   try{await updateDoc(doc(db,'Students',st.id),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath,photoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,photoUploadedAt:serverTimestamp()})}catch(photoLinkError){console.warn('Photo is safely stored in Supabase; Firestore photo metadata update was blocked:',photoLinkError);}
+   status('studentEditMsg','Uploading student photo… Please keep this page open.');
+   const uploaded=await withTimeout(uploadStudentPhoto(st.id,file,auth.currentUser.uid),'Student photo upload',70000);
+   photoUploaded=true;
+   changes.photoURL=uploaded.photoURL+'?v='+Date.now();
+   changes.photoPath=uploaded.photoPath;
+   changes.photoOwnerUid=uploaded.ownerUid||auth.currentUser.uid;
+   changes.photoUploadedAt=serverTimestamp();
+   status('studentEditMsg','Photo uploaded. Saving student details and photo link…');
+  }else{
+   status('studentEditMsg','Saving student changes…');
   }
-  status('studentEditMsg','Student details saved successfully'+(file?' with photo.':'.'));
-  $('studentEditPanel').hidden=true;editingSchoolStudent=null;$('studentEditForm').reset();await refresh();
- }catch(err){status('studentEditMsg',(file?'Student details may already be saved. ':'')+'Could not finish photo update: '+(err.message||err))}
- finally{b.disabled=false}
+  await withTimeout(updateDoc(doc(db,'Students',st.id),changes),'Saving student details and photo',30000);
+  status('studentEditMsg','Student changes and photo saved successfully.');
+  if(editStudentPhotoObjectUrl){URL.revokeObjectURL(editStudentPhotoObjectUrl);editStudentPhotoObjectUrl=''}
+  $('studentEditPanel').hidden=true;editingSchoolStudent=null;$('studentEditForm').reset();
+  await refresh();
+ }catch(err){
+  const message=err?.message||String(err);
+  status('studentEditMsg',(photoUploaded?'Photo uploaded, but its link/details could not be saved. Retry Save student changes. ':'Could not save student changes: ')+message);
+  console.error('Student edit/photo save failed:',err);
+ }finally{b.disabled=false}
 };
 $('studentForm').onsubmit=async e=>{
  e.preventDefault();
@@ -743,9 +758,10 @@ $('studentForm').onsubmit=async e=>{
    form.dataset.pendingStudentId=studentRef.id;
   }
   if(file){
-   status('studentMsg','Student record saved. Uploading photo…');
-   const uploaded=await uploadStudentPhoto(studentRef.id,file);
-   try{await updateDoc(doc(db,'Students',studentRef.id),{photoURL:uploaded.photoURL,photoPath:uploaded.photoPath,photoUploadedAt:serverTimestamp()})}catch(photoLinkError){console.warn('Photo uploaded successfully; Firestore photo metadata write was blocked:',photoLinkError)}
+   status('studentMsg','Student record saved. Uploading photo… Please keep this page open.');
+   const uploaded=await withTimeout(uploadStudentPhoto(studentRef.id,file),'Student photo upload',70000);
+   status('studentMsg','Photo uploaded. Saving its link to the student record…');
+   await withTimeout(updateDoc(doc(db,'Students',studentRef.id),{photoURL:uploaded.photoURL+'?v='+Date.now(),photoPath:uploaded.photoPath,photoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,photoUploadedAt:serverTimestamp()}),'Saving student photo link',30000);
   }
   delete form.dataset.pendingStudentId;form.reset();
   const preview=$('studentPhotoPreview');if(preview){preview.hidden=true;preview.removeAttribute('src')}
