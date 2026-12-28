@@ -2,6 +2,7 @@ import * as appSdk from 'firebase/app';
 import * as authSdk from 'firebase/auth';
 import * as firestoreSdk from 'firebase/firestore';
 import * as functionsSdk from 'firebase/functions';
+import * as storageSdk from 'firebase/storage';
 import {firebaseConfig} from '../firebase-config.js';
 import {supabaseConfig} from '../../driver/supabase-config.js';
 async function startSchoolPortal(){
@@ -9,8 +10,9 @@ try {
 const {initializeApp}=appSdk;
 const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword}=authSdk;
 const {getFirestore,collection,doc,getDoc,getDocs,query,where,limit,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch,onSnapshot}=firestoreSdk;
+const {getStorage,ref:storageRef,getDownloadURL}=storageSdk;
 
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app),$=id=>document.getElementById(id);
 window.__schoolPortalStarted=true;clearTimeout(window.__schoolPortalWatchdog);const signinButton=document.getElementById('signin');if(signinButton)signinButton.disabled=false;const loginMessage=document.getElementById('loginMsg');if(loginMessage&&loginMessage.textContent.startsWith('The sign-in service is taking too long'))loginMessage.textContent='';
 function withTimeout(promise,label,ms=45000){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' timed out after '+Math.round(ms/1000)+' seconds. Check that mobile data or Wi-Fi is working, then try again.')),ms)})]).finally(()=>clearTimeout(timer))}
 async function diagnoseFirebaseAuth(){
@@ -99,6 +101,7 @@ async function loadSchoolPaymentSubmissions(){
    const card=document.createElement('div');card.style.cssText='border:1px solid #dce4ec;border-radius:10px;padding:12px;margin:9px 0;background:#f8fbfe';
    const heading=document.createElement('strong');heading.textContent=(item.studentName||'Student')+' · KSh '+Number(item.amountKES||0).toLocaleString();card.append(heading);
    const details=document.createElement('p');details.textContent='Parent: '+(item.parentName||item.parentEmail||'Parent')+' · Phone: '+(item.parentPhone||'Not supplied')+' · Receipt: '+(item.receiptCode||'Missing');card.append(details);
+   if(item.receiptImagePath){const fileLink=document.createElement('a');fileLink.textContent='Open attached M-PESA receipt ('+(item.receiptFileName||'receipt')+')';fileLink.href='#';fileLink.target='_blank';fileLink.rel='noopener';fileLink.style.cssText='display:inline-block;margin:4px 0 10px;font-weight:700';fileLink.onclick=async event=>{event.preventDefault();fileLink.textContent='Opening receipt…';try{const url=await getDownloadURL(storageRef(storage,item.receiptImagePath));window.open(url,'_blank','noopener');fileLink.textContent='Open attached M-PESA receipt ('+(item.receiptFileName||'receipt')+')'}catch(error){fileLink.textContent='Could not open receipt: '+(error.code||error.message)}};card.append(fileLink)}
    const state=document.createElement('p');state.className=item.status==='verified'?'good':item.status==='rejected'?'bad':'muted';state.textContent='Status: '+(item.status||'pending').toUpperCase()+' · '+(item.createdAt?.toDate?.()?.toLocaleString?.()||'Recently submitted');card.append(state);
    if(item.status!=='verified'&&item.status!=='rejected'){
     const verify=document.createElement('button');verify.type='button';verify.textContent='Verify payment';verify.style.cssText='width:auto;margin-right:8px;padding:8px 12px';
