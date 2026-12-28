@@ -191,14 +191,30 @@ async function loadParentSchoolPayment(children){
 async function loadParentSchoolFleet(children=[]){
  const box=$('parentSchoolFleetList');if(!box)return;box.replaceChildren();
  if(!profile?.schoolId){box.textContent='Your school details are not available. Please contact school management.';return}
- const assignedDriverIds=[...new Set((children||[]).flatMap(child=>[child.driverUid,child.assignedDriverUid,child.driverId,child.assignedDriverId].filter(Boolean).map(String)))];
- if(!assignedDriverIds.length){box.textContent='No school vehicle is shown because your linked child does not yet have an assigned driver. Please contact school management to assign a driver.';return}
+ if(!children.length){box.textContent='No linked children are available for this parent account.';return}
+ box.textContent='Loading vehicles assigned to your child…';
  try{
+  const assignedDriverIds=new Set();
+  for(const child of children){
+   [child.driverUid,child.assignedDriverUid,child.driverId,child.assignedDriverId,child.driverUserId].filter(Boolean).forEach(uid=>assignedDriverIds.add(String(uid)));
+  }
+  // A school may assign a driver through a transport service instead of
+  // writing the driver's UID directly onto the student document.
+  const serviceResults=await Promise.allSettled(children.map(child=>getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',child.id)))));
+  for(const result of serviceResults){
+   if(result.status!=='fulfilled')continue;
+   result.value.docs.forEach(serviceDoc=>{
+    const service=serviceDoc.data();
+    if(service.active===false)return;
+    [service.driverUid,service.assignedDriverUid,service.driverId,service.driverUserId].filter(Boolean).forEach(uid=>assignedDriverIds.add(String(uid)));
+   });
+  }
+  if(!assignedDriverIds.size){box.textContent='No school vehicle is shown because your linked child does not yet have an assigned driver. Please contact school management to assign a driver.';return}
   const snap=await getDocs(query(collection(db,'school_vehicles'),where('schoolId','==',profile.schoolId),where('active','==',true)));
   const vehicles=snap.docs.map(d=>({id:d.id,...d.data()})).filter(v=>{
    if(v.active===false)return false;
    const vehicleDriverIds=[v.driverUid,v.assignedDriverUid,v.driverId,v.driverUserId].filter(Boolean).map(String);
-   return vehicleDriverIds.some(uid=>assignedDriverIds.includes(uid));
+   return vehicleDriverIds.some(uid=>assignedDriverIds.has(uid));
   }).sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
   if(!vehicles.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='No active school vehicle is registered to the driver assigned to your child yet. Other school vehicles are hidden.';box.append(empty);return}
   vehicles.forEach(v=>{
