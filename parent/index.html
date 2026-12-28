@@ -100,7 +100,7 @@ async function loadParentSchoolPayment(children){
     const amountSummary=document.createElement('p');amountSummary.style.cssText='font-weight:700;color:#123b63;margin:8px 0';const updateAmountSummary=()=>{const amount=Number(amountInput.value);amountSummary.textContent=Number.isSafeInteger(amount)&&amount>0?'Amount to send: KSh '+amount.toLocaleString():'Enter a valid amount greater than zero.'};updateAmountSummary();amountInput.addEventListener('input',updateAmountSummary);
     instructions.append(amountSummary);
     const note=document.createElement('p');note.className='muted small';note.textContent=pochi?'Open M-PESA, choose Lipa na M-PESA, then Pochi La Biashara. Choose the option to send/pay to a Pochi, enter 0707213059 and the amount shown. Confirm the displayed recipient/business name before entering your PIN. Keep the M-PESA confirmation message; the school must verify the payment manually.':'Open M-PESA, choose Send Money, enter the recipient number and the amount shown above, then confirm the recipient name before entering your PIN. Keep the confirmation message. This transfer is not automatically verified by STK Push.';instructions.append(note);
-    if(pochi){
+    if(manualRecipient){
      const receiptLabel=document.createElement('label');receiptLabel.textContent='M-PESA confirmation code';receiptLabel.style.cssText='display:block;margin-top:10px;font-weight:700';
      const receiptInput=document.createElement('input');receiptInput.type='text';receiptInput.autocomplete='off';receiptInput.maxLength=20;receiptInput.placeholder='e.g. QGH7ABC123';receiptInput.style.cssText='display:block;width:100%;max-width:320px;margin:6px 0 10px;padding:11px;border:1px solid #cbd5df;border-radius:8px';receiptLabel.append(receiptInput);instructions.append(receiptLabel);
      const phoneLabel=document.createElement('label');phoneLabel.textContent='Your M-PESA phone number';phoneLabel.style.cssText='display:block;margin-top:6px;font-weight:700';
@@ -113,8 +113,8 @@ async function loadParentSchoolPayment(children){
       if(!/^(?:0[17][0-9]{8}|254[17][0-9]{8}|\\+254[17][0-9]{8})$/.test(payer)){status.textContent='Enter the phone number used to make the payment.';payerPhone.focus();return}
       submitReceipt.disabled=true;status.textContent='Submitting your receipt securely…';
       try{
-       await addDoc(collection(db,'parent_payment_submissions'),{schoolId:profile.schoolId,studentId:child.id,studentName:childName,parentUid:auth.currentUser.uid,parentName:profile.name||profile.fullName||auth.currentUser.email||'Parent',parentEmail:auth.currentUser.email||'',parentPhone:payer,amountKES:amount,merchantType:'pochi',recipientPhone:'0707213059',receiptCode,status:'pending',createdAt:serverTimestamp()});
-       status.textContent='Receipt submitted. School Management will verify the payment and update its status.';submitReceipt.textContent='Receipt submitted';receiptInput.disabled=true;payerPhone.disabled=true;submitReceipt.disabled=true;
+       await addDoc(collection(db,'parent_payment_submissions'),{schoolId:profile.schoolId,studentId:child.id,studentName:childName,parentUid:auth.currentUser.uid,parentName:profile.name||profile.fullName||auth.currentUser.email||'Parent',parentEmail:auth.currentUser.email||'',parentPhone:payer,amountKES:amount,merchantType:pochi?'pochi':'send_money',recipientPhone:settings.recipientPhone,receiptCode,status:'pending',createdAt:serverTimestamp()});
+       status.textContent='Receipt submitted. School Management will verify your M-PESA payment and update its status.';submitReceipt.textContent='Receipt submitted';receiptInput.disabled=true;payerPhone.disabled=true;submitReceipt.disabled=true;
       }catch(error){status.textContent='Could not submit receipt: '+(error.code||error.message);submitReceipt.disabled=false}
      };
      instructions.append(submitReceipt);
