@@ -366,23 +366,35 @@ function renderRouteFareCards(children){
   const mapBox=document.createElement('div');mapBox.style.cssText='height:260px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin-top:10px';mapBox.hidden=true;
   mapBox.hidden=false;
   mapBox.style.cssText='height:320px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin:10px 0;touch-action:pan-y';
-  const pinHelp=document.createElement('p');pinHelp.className='muted small';pinHelp.textContent='Tap the map to place a pin, or drag either pin to the exact pickup or school/drop-off point. The address fields update from the pin.';card.insertBefore(pinHelp,saveButton);
+  const pinHelp=document.createElement('p');pinHelp.className='muted small';pinHelp.textContent='Choose which location to set, then tap the map to place its pin. Drag either pin to fine-tune the exact location; the address field updates automatically.';card.insertBefore(pinHelp,saveButton);
+  const pinControls=document.createElement('div');pinControls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+  const pickupMode=document.createElement('button');pickupMode.type='button';pickupMode.textContent='Set pickup pin';pickupMode.style.cssText='background:#145b91';
+  const schoolMode=document.createElement('button');schoolMode.type='button';schoolMode.textContent='Set school/drop-off pin';schoolMode.style.cssText='background:#526779';
+  pinControls.append(pickupMode,schoolMode);card.insertBefore(pinControls,mapBox);
   card.append(pickupLabel,schoolLabel,mapBox,saveButton,button,status,result);box.append(card);
-  let pinMap=null,pickupMarker=null,schoolMarker=null,pickupPoint=null,schoolPoint=null;
+  let pinMap=null,pickupMarker=null,schoolMarker=null,pickupPoint=null,schoolPoint=null,activePinKind='pickup';
+  function selectPinKind(kind){activePinKind=kind;pickupMode.style.background=kind==='pickup'?'#145b91':'#526779';schoolMode.style.background=kind==='school'?'#145b91':'#526779';status.textContent=kind==='pickup'?'Tap the map to place or move the child pickup pin.':'Tap the map to place or move the school/drop-off pin.'}
+  pickupMode.addEventListener('click',()=>selectPinKind('pickup'));schoolMode.addEventListener('click',()=>selectPinKind('school'));
   function pinPopup(marker,label){marker.bindPopup(label+' — drag to adjust').openPopup()}
   async function reversePin(latlng,input,kind){
    try{const response=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+latlng.lat+'&lon='+latlng.lng+'&zoom=18&addressdetails=1',{headers:{'Accept':'application/json'}});if(response.ok){const data=await response.json();input.value=data.display_name||latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}else input.value=latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}catch(e){input.value=latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}
    if(kind==='pickup')pickupPoint={lat:latlng.lat,lng:latlng.lng};else schoolPoint={lat:latlng.lat,lng:latlng.lng};
   }
   function movePin(kind,latlng){
-   const marker=kind==='pickup'?pickupMarker:schoolMarker;
-   if(marker)marker.setLatLng(latlng);
+   let marker=kind==='pickup'?pickupMarker:schoolMarker;
+   if(!marker){
+    marker=L.marker(latlng,{draggable:true}).addTo(pinMap);
+    if(kind==='pickup')pickupMarker=marker;else schoolMarker=marker;
+    marker.on('dragend',()=>movePin(kind,marker.getLatLng()));
+   }else marker.setLatLng(latlng);
+   marker.bindPopup(kind==='pickup'?'Child pickup — drag to adjust':'School/drop-off — drag to adjust').openPopup();
+   if(kind==='pickup')pickupPoint={lat:latlng.lat,lng:latlng.lng};else schoolPoint={lat:latlng.lat,lng:latlng.lng};
    reversePin(latlng,kind==='pickup'?pickup:school,kind);
   }
   if(window.L){
    pinMap=L.map(mapBox,{scrollWheelZoom:false}).setView([-1.286389,36.817223],11);
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(pinMap);
-   pinMap.on('click',e=>{if(!pickupPoint||pickupPoint&&schoolPoint){movePin('pickup',e.latlng)}else movePin('school',e.latlng)});
+   pinMap.on('click',e=>movePin(activePinKind,e.latlng));
    setTimeout(()=>pinMap.invalidateSize(),150);
   }
   async function placePinFromAddress(kind,input){
@@ -396,7 +408,7 @@ function renderRouteFareCards(children){
   pickup.addEventListener('change',()=>placePinFromAddress('pickup',pickup));
   school.addEventListener('change',()=>placePinFromAddress('school',school));
   const preferenceId=auth.currentUser.uid+'_'+child.id;
-  try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;if(data.pickupLatitude&&data.pickupLongitude){pickupPoint={lat:data.pickupLatitude,lng:data.pickupLongitude};pickupMarker=L.marker([pickupPoint.lat,pickupPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('Child pickup — drag to adjust');pickupMarker.on('dragend',()=>movePin('pickup',pickupMarker.getLatLng()));}if(data.schoolLatitude&&data.schoolLongitude){schoolPoint={lat:data.schoolLatitude,lng:data.schoolLongitude};schoolMarker=L.marker([schoolPoint.lat,schoolPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('School/drop-off — drag to adjust');schoolMarker.on('dragend',()=>movePin('school',schoolMarker.getLatLng()));}if(pickupPoint||schoolPoint){const bounds=[];if(pickupPoint)bounds.push([pickupPoint.lat,pickupPoint.lng]);if(schoolPoint)bounds.push([schoolPoint.lat,schoolPoint.lng]);pinMap.fitBounds(bounds,{padding:[25,25],maxZoom:16});}status.textContent='Saved pickup and school locations loaded. Drag the pins to adjust exact locations.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
+  try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;if(data.pickupLatitude!=null&&data.pickupLongitude!=null){pickupPoint={lat:data.pickupLatitude,lng:data.pickupLongitude};pickupMarker=L.marker([pickupPoint.lat,pickupPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('Child pickup — drag to adjust');pickupMarker.on('dragend',()=>movePin('pickup',pickupMarker.getLatLng()));}if(data.schoolLatitude!=null&&data.schoolLongitude!=null){schoolPoint={lat:data.schoolLatitude,lng:data.schoolLongitude};schoolMarker=L.marker([schoolPoint.lat,schoolPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('School/drop-off — drag to adjust');schoolMarker.on('dragend',()=>movePin('school',schoolMarker.getLatLng()));}if(pickupPoint||schoolPoint){const bounds=[];if(pickupPoint)bounds.push([pickupPoint.lat,pickupPoint.lng]);if(schoolPoint)bounds.push([schoolPoint.lat,schoolPoint.lng]);pinMap.fitBounds(bounds,{padding:[25,25],maxZoom:16});}status.textContent='Saved pickup and school locations loaded. Drag the pins to adjust exact locations.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
   let calculatedDailyFee=null,calculatedOneWayKm=null;
   saveButton.onclick=async()=>{
    const from=pickup.value.trim(),to=school.value.trim();
