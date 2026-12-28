@@ -332,12 +332,12 @@ function renderRouteFareCards(children){
     const savedData={parentUid:auth.currentUser.uid,parentName,parentEmail:profile.email||auth.currentUser.email||'',parentPhone,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,oneWayDistanceKm:calculatedOneWayKm,updatedAt:serverTimestamp(),createdAt:serverTimestamp()};
     await setDoc(doc(db,'parent_route_preferences',preferenceId),savedData,{merge:true});
     let driverUid=child.assignedDriverUid||child.driverUid||'';
-    let driverName='';
+    let driverName='',transportServiceId='';
     if(!driverUid){
      try{
       const serviceSnap=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',child.id)));
       const assigned=serviceSnap.docs.map(d=>({id:d.id,...d.data()})).find(x=>x.driverUid&&x.active!==false);
-      if(assigned){driverUid=assigned.driverUid;driverName=assigned.driverName||''}
+      if(assigned){driverUid=assigned.driverUid;driverName=assigned.driverName||'';transportServiceId=assigned.id}
      }catch(serviceError){console.warn('Could not look up the assigned transport service:',serviceError)}
     }
     if(driverUid){
@@ -345,7 +345,7 @@ function renderRouteFareCards(children){
       if(!driverName){const driverSnap=await getDoc(doc(db,'driver_public_profiles',driverUid));if(driverSnap.exists())driverName=driverSnap.data().name||''}
       const notificationRef=doc(collection(db,'school_driver_notifications'));
       const feeText=Number.isFinite(calculatedDailyFee)?' Estimated daily round-trip charge: KSh '+calculatedDailyFee.toLocaleString()+'.':'';
-      await setDoc(notificationRef,{schoolId:profile.schoolId,driverUid,sentBy:auth.currentUser.uid,sentByName:parentName,parentUid:auth.currentUser.uid,parentName,parentPhone,studentId:child.id,studentName:name,title:'New parent pickup & drop-off request',message:parentName+' has saved pickup and drop-off locations for '+name+'. Pickup: '+from+'. School/drop-off: '+to+'. Please review and acknowledge this request.'+feeText,pickupAddress:from,dropoffAddress:to,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,type:'parent-pickup-dropoff-request',read:false,acknowledged:false,createdAt:serverTimestamp()});
+      await setDoc(notificationRef,{schoolId:profile.schoolId,driverUid,transportServiceId,sentBy:auth.currentUser.uid,sentByName:parentName,parentUid:auth.currentUser.uid,parentName,parentPhone,studentId:child.id,studentName:name,title:'New parent pickup & drop-off request',message:parentName+' has saved pickup and drop-off locations for '+name+'. Pickup: '+from+'. School/drop-off: '+to+'. Please review and acknowledge this request.'+feeText,pickupAddress:from,dropoffAddress:to,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,type:'parent-pickup-dropoff-request',read:false,acknowledged:false,createdAt:serverTimestamp()});
       status.textContent='Saved successfully. School Management has been notified'+(driverName?' and '+driverName:' and the assigned driver')+' has received a notification. Your locations will be filled in automatically next time.';
      }catch(driverNotifyError){
       console.error('Driver notification could not be sent:',driverNotifyError);
