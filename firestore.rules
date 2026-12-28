@@ -350,6 +350,7 @@ service cloud.firestore {
     }
     match /school_vehicles/{vehicleId} {
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
+        || (isParent() && resource.data.schoolId == profile().schoolId && resource.data.active == true)
         || ((isDriver() || isChildMinder()) && resource.data.schoolId == profile().schoolId
           && (!('driverUid' in resource.data) || resource.data.driverUid == request.auth.uid));
       allow create: if isPrimaryAdmin() || schoolOwnedCreate();
