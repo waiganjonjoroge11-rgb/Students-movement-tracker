@@ -66,8 +66,8 @@ async function loadSchoolMpesaSettings(){
  if(!$('schoolMpesaForm')||!profile?.schoolId)return;
  try{const settingsRef=doc(db,'school_payment_settings',profile.schoolId);const snap=await getDoc(settingsRef);let d=snap.exists()?snap.data():{};
  const schoolKey=String(profile.schoolName||'').toLowerCase().replace(/[^a-z0-9]/g,'');
- if(schoolKey==='noblegateinternationalacademy'&&(d.merchantType!=='pochi'||d.recipientPhone!=='0707213059'||d.manualPaymentsEnabled!==true)){
-  d={schoolId:profile.schoolId,merchantType:'pochi',shortcode:'',recipientName:'Noble Gate International Academy',recipientPhone:'0707213059',accountName:'Noble Gate International Academy',accountReference:'SCHOOL FEES',manualPaymentsEnabled:true,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+ if(schoolKey==='noblegateinternationalacademy'&&(d.merchantType!=='paybill'||d.shortcode!=='400300'||d.accountReference!=='64323202040'||d.manualPaymentsEnabled!==true)){
+  d={schoolId:profile.schoolId,merchantType:'paybill',shortcode:'400300',recipientName:'',recipientPhone:'',accountName:'Noble Gate International Academy',accountReference:'64323202040',manualPaymentsEnabled:true,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
   await setDoc(settingsRef,d,{merge:true});
  }
  $('mpesaMerchantType').value=['paybill','till','send_money','pochi'].includes(d.merchantType)?d.merchantType:'paybill';
