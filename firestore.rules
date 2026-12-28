@@ -273,7 +273,8 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /school_driver_notifications/{notificationId} {
-      allow create: if isSchoolManager()
+      allow create: if (
+        isSchoolManager()
         && request.resource.data.schoolId == mySchoolId()
         && request.resource.data.driverUid is string
         && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
@@ -286,7 +287,31 @@ service cloud.firestore {
           && request.resource.data.pickupLatitude is number
           && request.resource.data.pickupLongitude is number
           && request.resource.data.pickupLatitude >= -90 && request.resource.data.pickupLatitude <= 90
-          && request.resource.data.pickupLongitude >= -180 && request.resource.data.pickupLongitude <= 180));
+          && request.resource.data.pickupLongitude >= -180 && request.resource.data.pickupLongitude <= 180))
+      ) || (
+        isParent()
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.sentBy == request.auth.uid
+        && request.resource.data.driverUid is string
+        && request.resource.data.studentId is string
+        && linkedStudent(request.resource.data.studentId)
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.driverUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.role == 'driver'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.driverUid)).data.schoolId == profile().schoolId
+        && (
+          (exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+            && (get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.assignedDriverUid == request.resource.data.driverUid
+              || get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.driverUid == request.resource.data.driverUid))
+          || (request.resource.data.transportServiceId is string
+            && exists(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId))
+            && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.schoolId == profile().schoolId
+            && get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.driverUid == request.resource.data.driverUid
+            && request.resource.data.studentId in get(/databases/$(database)/documents/transport_services/$(request.resource.data.transportServiceId)).data.studentIds)
+        )
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+      );
       allow read: if isPrimaryAdmin() || sameSchool(resource.data)
         || (isDriver() && resource.data.schoolId == profile().schoolId
           && resource.data.driverUid == request.auth.uid);
@@ -369,11 +394,12 @@ service cloud.firestore {
       allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
     match /parent_route_preferences/{preferenceId} {
-      // Parents can save and reuse pickup/school addresses only for children
-      // linked to their own active parent account and school.
-      allow read: if isParent()
+      // Parents can save and reuse their linked child's addresses; school managers
+      // can view saved pickup/drop-off requests for their own school.
+      allow read: if (isParent()
         && resource.data.parentUid == request.auth.uid
-        && linkedStudent(resource.data.studentId);
+        && linkedStudent(resource.data.studentId))
+        || (isSchoolManager() && resource.data.schoolId == mySchoolId());
       allow create, update: if isParent()
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.schoolId == profile().schoolId
