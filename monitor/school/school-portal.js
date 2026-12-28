@@ -82,12 +82,35 @@ $('schoolMpesaForm')?.addEventListener('submit',async e=>{
  const merchantType=$('mpesaMerchantType').value,shortcode=$('mpesaShortcode').value.trim(),recipientName=$('mpesaRecipientName').value.trim(),recipientPhone=$('mpesaRecipientPhone').value.trim().replace(/[^0-9+]/g,'');
  if(!['paybill','till','send_money','pochi'].includes(merchantType)){status('schoolMpesaStatus','Choose PayBill, Till, Send Money or Pochi La Biashara.');return}
  const phoneDigits=recipientPhone.replace(/^\\+/,''),validRecipient=(phoneDigits.startsWith('254')&&phoneDigits.length===12&&/^[0-9]+$/.test(phoneDigits))||(phoneDigits.length===10&&phoneDigits.startsWith('0')&&/^[0-9]+$/.test(phoneDigits));if(['send_money','pochi'].includes(merchantType)&&!validRecipient){status('schoolMpesaStatus','Enter a valid Kenyan M-Pesa recipient number, e.g. 0712345678 or 254712345678.');return}
- if(merchantType!=='send_money'&&!/^[0-9]{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
+ if(!['send_money','pochi'].includes(merchantType)&&!/^[0-9]{5,12}$/.test(shortcode)){status('schoolMpesaStatus','Enter a valid 5–12 digit PayBill or Till number.');return}
  const b=$('schoolMpesaForm').querySelector('button[type="submit"]');b.disabled=true;
  try{await setDoc(doc(db,'school_payment_settings',profile.schoolId),{schoolId:profile.schoolId,merchantType,shortcode:['send_money','pochi'].includes(merchantType)?'':shortcode,recipientName:['send_money','pochi'].includes(merchantType)?recipientName:'',recipientPhone:['send_money','pochi'].includes(merchantType)?recipientPhone:'',accountName:$('mpesaAccountName').value.trim().slice(0,80),accountReference:$('mpesaAccountReference').value.trim().slice(0,40),manualPaymentsEnabled:$('mpesaEnabled').checked,stkPushEnabled:false,updatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
  status('schoolMpesaStatus',['send_money','pochi'].includes(merchantType)?(merchantType==='pochi'?'Pochi La Biashara recipient details saved. Parents can pay to this Pochi number manually.':'Send Money recipient details saved. Parents can send M-Pesa directly to this phone number.'):'School PayBill/Till details saved. STK Push remains disabled until secure Daraja setup is completed.')}
  catch(e){status('schoolMpesaStatus','Save failed: '+(e.code?e.code+' — ':'')+(e.message||e))}finally{b.disabled=false}
 });
+async function loadSchoolPaymentSubmissions(){
+ const box=$('schoolPaymentSubmissions');if(!box||!profile?.schoolId)return;
+ box.replaceChildren();
+ try{
+  const snap=await getDocs(query(collection(db,'parent_payment_submissions'),where('schoolId','==',profile.schoolId)));
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='No parent payment receipts submitted yet.';box.append(p);return}
+  rows.forEach(item=>{
+   const card=document.createElement('div');card.style.cssText='border:1px solid #dce4ec;border-radius:10px;padding:12px;margin:9px 0;background:#f8fbfe';
+   const heading=document.createElement('strong');heading.textContent=(item.studentName||'Student')+' · KSh '+Number(item.amountKES||0).toLocaleString();card.append(heading);
+   const details=document.createElement('p');details.textContent='Parent: '+(item.parentName||item.parentEmail||'Parent')+' · Phone: '+(item.parentPhone||'Not supplied')+' · Receipt: '+(item.receiptCode||'Missing');card.append(details);
+   const state=document.createElement('p');state.className=item.status==='verified'?'good':item.status==='rejected'?'bad':'muted';state.textContent='Status: '+(item.status||'pending').toUpperCase()+' · '+(item.createdAt?.toDate?.()?.toLocaleString?.()||'Recently submitted');card.append(state);
+   if(item.status!=='verified'&&item.status!=='rejected'){
+    const verify=document.createElement('button');verify.type='button';verify.textContent='Verify payment';verify.style.cssText='width:auto;margin-right:8px;padding:8px 12px';
+    verify.onclick=async()=>{verify.disabled=true;try{await updateDoc(doc(db,'parent_payment_submissions',item.id),{status:'verified',verifiedBy:auth.currentUser.uid,verifiedAt:serverTimestamp()});state.textContent='Status: VERIFIED';verify.remove();reject.remove()}catch(e){verify.disabled=false;status('schoolPaymentSubmissionsStatus','Verification failed: '+(e.code||e.message))}};
+    const reject=document.createElement('button');reject.type='button';reject.textContent='Reject receipt';reject.style.cssText='width:auto;background:#9b2929;padding:8px 12px';
+    reject.onclick=async()=>{reject.disabled=true;try{await updateDoc(doc(db,'parent_payment_submissions',item.id),{status:'rejected',verifiedBy:auth.currentUser.uid,verifiedAt:serverTimestamp()});state.textContent='Status: REJECTED';verify.remove();reject.remove()}catch(e){reject.disabled=false;status('schoolPaymentSubmissionsStatus','Could not reject receipt: '+(e.code||e.message))}};
+    card.append(verify,reject);
+   }
+   box.append(card);
+  });
+ }catch(e){status('schoolPaymentSubmissionsStatus','Could not load receipt submissions: '+(e.code||e.message))}
+}
 async function loadSchoolProfile(user){
  const retry=$('retrySchoolProfile');if(retry)retry.hidden=true;
  $('signin').disabled=true;status('loginMsg','Checking school account…');
@@ -115,6 +138,7 @@ async function loadSchoolProfile(user){
  $('schoolTitle').textContent=profile.schoolName||'Your school';$('schoolId').textContent='School ID: '+profile.schoolId;
  $('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;status('loginMsg','');
  await loadSchoolMpesaSettings();
+ await loadSchoolPaymentSubmissions();
  try{await withTimeout(refresh(),'Loading school records',25000)}catch(e){status('studentMsg','Signed in successfully. School records could not load yet: '+e.message)}
  startEmergencyListener();startDriverPhotoListener();startDriverNotificationHistory();startParentNotificationHistory();startParentSmsHistory();
  try{await withTimeout(loadSchoolMovement(),'Loading school movement',25000)}catch(e){status('movementStatus','Movement history could not load: '+e.message)}
