@@ -94,7 +94,7 @@ service cloud.firestore {
       allow read: if isPrimaryAdmin() || (isSchoolManager() && schoolId == mySchoolId()) || (isParent() && profile().schoolId is string && schoolId == profile().schoolId);
       allow create, update: if isSchoolManager() && schoolId == mySchoolId()
         && request.resource.data.schoolId == mySchoolId()
-        && request.resource.data.merchantType in ['paybill', 'till', 'send_money']
+        && request.resource.data.merchantType in ['paybill', 'till', 'send_money', 'pochi']
         && request.resource.data.accountName is string
         && request.resource.data.accountReference is string
         && request.resource.data.manualPaymentsEnabled is bool
@@ -105,7 +105,7 @@ service cloud.firestore {
             && request.resource.data.shortcode is string
             && request.resource.data.shortcode.matches('^[0-9]{5,12}$'))
           ||
-          (request.resource.data.merchantType == 'send_money'
+          (request.resource.data.merchantType in ['send_money', 'pochi']
             && request.resource.data.shortcode == ''
             && request.resource.data.recipientName is string
             && request.resource.data.recipientPhone is string
