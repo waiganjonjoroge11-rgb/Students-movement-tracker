@@ -602,8 +602,12 @@ $('schoolTransportForm').onsubmit=async e=>{
    if(!editingTransportService||editingTransportService.id!==editingTransportServiceId||editingTransportService.schoolId!==schoolId)throw new Error('The selected service could not be verified for this school. Refresh services and try again.');
    await updateDoc(doc(db,'transport_services',editingTransportServiceId),{...data,active:editingTransportService.active!==false});
    const carPhoto=$('schoolTransportPhoto').files?.[0];if(carPhoto){status('schoolTransportMsg','Service details saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(editingTransportServiceId,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',editingTransportServiceId),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()})}
-  }else await addDoc(collection(db,'transport_services'),{...data,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
-  status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'):'Transport service created successfully.');resetSchoolTransportForm();await refreshTransportServices();
+  }else{
+   const created=await addDoc(collection(db,'transport_services'),{...data,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+   const carPhoto=$('schoolTransportPhoto').files?.[0];
+   if(carPhoto){status('schoolTransportMsg','Transport service saved. Uploading car photo…');const uploaded=await uploadStudentPhoto(created.id,carPhoto,auth.currentUser.uid);await updateDoc(doc(db,'transport_services',created.id),{vehiclePhotoURL:uploaded.photoURL,vehiclePhotoPath:uploaded.photoPath,vehiclePhotoOwnerUid:uploaded.ownerUid||auth.currentUser.uid,vehiclePhotoUploadedAt:serverTimestamp()});}
+  }
+  status('schoolTransportMsg',editingTransportServiceId?'Transport service updated successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'):'Transport service created successfully'+($('schoolTransportPhoto').files?.length?' with car photo.':'.'));resetSchoolTransportForm();await refreshTransportServices();
  }catch(err){status('schoolTransportMsg','Could not save transport service: '+(err.code||err.message))}
  finally{btn.disabled=false}
 };
