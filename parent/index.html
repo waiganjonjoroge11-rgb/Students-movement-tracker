@@ -189,7 +189,7 @@ async function loadParentSchoolPayment(children){
  }
  if(!settings||settings.manualPaymentsEnabled!==true){const note=document.createElement('p');note.className='muted small';note.textContent='M-Pesa instructions will appear here once School Management enables M-Pesa and saves the school receiving details.';box.append(note)}
 }
-async async function loadParentSchoolFleet(){
+async function loadParentSchoolFleet(){
  const box=$('parentSchoolFleetList');if(!box)return;box.replaceChildren();
  if(!profile?.schoolId){box.textContent='Your school details are not available. Please contact school management.';return}
  try{
