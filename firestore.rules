@@ -368,6 +368,23 @@ service cloud.firestore {
         && request.resource.data.schoolId == resource.data.schoolId);
       allow delete: if isPrimaryAdmin() || sameSchool(resource.data);
     }
+    match /parent_route_preferences/{preferenceId} {
+      // Parents can save and reuse pickup/school addresses only for children
+      // linked to their own active parent account and school.
+      allow read: if isParent()
+        && resource.data.parentUid == request.auth.uid
+        && linkedStudent(resource.data.studentId);
+      allow create, update: if isParent()
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.schoolId == profile().schoolId
+        && request.resource.data.studentId is string
+        && linkedStudent(request.resource.data.studentId)
+        && request.resource.data.pickupAddress is string
+        && request.resource.data.schoolAddress is string;
+      allow delete: if isParent()
+        && resource.data.parentUid == request.auth.uid
+        && linkedStudent(resource.data.studentId);
+    }
     match /parent_call_directory/{parentUid} {
       allow read: if isDriver() && resource.data.schoolId == profile().schoolId;
       allow create, update: if isParent() && request.auth.uid == parentUid
