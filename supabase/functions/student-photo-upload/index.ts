@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
     const schoolId = (req.headers.get("x-school-id") || "").trim();
     const photoKind = (req.headers.get("x-photo-kind") || "student").trim();
     const recordId = (req.headers.get("x-record-id") || req.headers.get("x-student-id") || "").trim();
-    if (!schoolId || !["student", "child_minder"].includes(photoKind) || !/^[a-zA-Z0-9_-]{1,128}$/.test(recordId)) {
+    if (!schoolId || !["student", "child_minder", "driver", "vehicle"].includes(photoKind) || !/^[a-zA-Z0-9_-]{1,128}$/.test(recordId)) {
       return json({ error: "A valid school ID, photo type and record ID are required." }, 400);
     }
 
@@ -63,7 +63,8 @@ Deno.serve(async (req) => {
 
     stage = "Storage upload";
     const safeSchoolId = schoolId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const path = `school-${photoKind === "student" ? "students" : "child-minders"}/${uid}/${safeSchoolId}/${recordId}/profile`;
+    const folder = photoKind === "student" ? "students" : photoKind === "child_minder" ? "child-minders" : photoKind === "driver" ? "drivers" : "vehicles";
+    const path = `school-${folder}/${uid}/${safeSchoolId}/${recordId}/profile`;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
     let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
