@@ -192,7 +192,9 @@ function startParentRouteRequestListener(){
    const dropoff=document.createElement('p');dropoff.textContent='School / drop-off: '+(r.schoolAddress||'Not supplied');
    const fee=document.createElement('p');fee.textContent=Number(r.estimatedDailyChargeKES)>0?'Estimated daily round-trip charge: KSh '+Number(r.estimatedDailyChargeKES).toLocaleString():'Daily charge: parent has not calculated a route yet.';
    const when=document.createElement('p');when.className='muted small';when.textContent='Last saved: '+(r.updatedAt?.toDate?.()?.toLocaleString?.()||'Just now');
-   card.append(title,parent,pickup,dropoff,fee,when);box.append(card);
+   const directions=document.createElement('a');directions.href='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(r.pickupAddress||'')+'&destination='+encodeURIComponent(r.schoolAddress||'')+'&travelmode=driving';directions.target='_blank';directions.rel='noopener noreferrer';directions.textContent='🧭 Open pickup-to-school directions';directions.style.cssText='display:block;text-align:center;background:#145b91;color:#fff;text-decoration:none;font-weight:700;padding:12px;border-radius:9px;margin:10px 0';
+   const routeMap=document.createElement('iframe');routeMap.title='Pickup to school route map for '+(r.studentName||'student');routeMap.loading='lazy';routeMap.referrerPolicy='no-referrer-when-downgrade';routeMap.style.cssText='width:100%;height:280px;border:0;border-radius:10px;background:#edf4fa';routeMap.src='https://www.google.com/maps?output=embed&saddr='+encodeURIComponent(r.pickupAddress||'')+'&daddr='+encodeURIComponent(r.schoolAddress||'');
+   card.append(title,parent,pickup,dropoff,fee,when,directions,routeMap);box.append(card);
   });
  },err=>{box.textContent='Could not load saved parent routes: '+err.message});
 }
