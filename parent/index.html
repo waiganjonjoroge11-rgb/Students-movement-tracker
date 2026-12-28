@@ -74,40 +74,47 @@ async function renderDriverDetails(children,rows){
   try{
    const snap=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',child.id)));
    services.push(...snap.docs.map(docSnap=>({id:docSnap.id,...docSnap.data()})).filter(x=>x.active!==false));
-  }catch(error){console.warn('Could not load the assigned child minder service:',error)}
+  }catch(error){console.warn('Could not load assigned transport service:',error)}
   services.sort((a,b)=>(b.updatedAt?.toMillis?.()||b.createdAt?.toMillis?.()||0)-(a.updatedAt?.toMillis?.()||a.createdAt?.toMillis?.()||0));
-  const service=services.find(x=>x.driverUid||x.assignedDriverUid||x.driverId||x.driverUserId)||services[0]||{};
-  const uid=child.assignedDriverUid||child.driverUid||child.assignedDriverId||child.driverId||child.driverUserId||service.driverUid||service.assignedDriverUid||service.driverId||service.driverUserId||'';
+  const service=services.find(x=>x.childMinderUid||x.childMinderId||x.driverUid||x.assignedDriverUid||x.driverId||x.driverUserId)||services[0]||{};
+  const uid=child.childMinderUid||child.childMinderId||child.assignedChildMinderUid||child.driverUid||child.assignedDriverUid||child.assignedDriverId||child.driverId||child.driverUserId||service.childMinderUid||service.childMinderId||service.driverUid||service.assignedDriverUid||service.driverId||service.driverUserId||'';
   let driver={};
   if(uid){
-   try{const snap=await getDoc(doc(db,'driver_public_profiles',uid));if(snap.exists())driver=snap.data()}
-   catch(error){console.warn('Assigned child minder profile lookup failed:',error)}
+   try{
+    const snap=await getDoc(doc(db,'users',uid));
+    if(snap.exists()&&['child_minder','driver'].includes(snap.data().role)&&snap.data().schoolId===profile.schoolId)driver=snap.data();
+   }catch(error){console.warn('Assigned child minder contact lookup failed:',error)}
    if(!Object.keys(driver).length){
-    try{const snap=await getDoc(doc(db,'users',uid));if(snap.exists()&&snap.data().role==='driver')driver=snap.data()}
-    catch(error){console.warn('Assigned child minder contact lookup failed:',error)}
+    try{const snap=await getDoc(doc(db,'driver_public_profiles',uid));if(snap.exists())driver=snap.data()}
+    catch(error){console.warn('Assigned public driver profile lookup failed:',error)}
    }
   }
-  const name=driver.name||service.driverName||service.assignedDriverName||child.driverName||child.assignedDriverName||'Assigned child minder';
-  const phone=driver.phone||driver.phoneNumber||service.driverPhone||service.assignedDriverPhone||service.phone||child.driverPhone||child.assignedDriverPhone||'';
+  const name=driver.name||service.childMinderName||service.driverName||service.assignedDriverName||child.childMinderName||child.driverName||child.assignedDriverName||'Assigned child minder';
+  const rawPhone=driver.phone||driver.phoneNumber||driver.mobile||driver.parentContact||service.childMinderPhone||service.driverPhone||service.assignedDriverPhone||service.phone||child.childMinderPhone||child.driverPhone||child.assignedDriverPhone||'';
+  const phone=String(rawPhone).trim();
   const card=document.createElement('div');card.className='driver-card';
   const photo=document.createElement('img');photo.className='driver-photo';photo.alt=name+' photograph';
-  const photoUrl=driver.photoURL||driver.driverPhotoURL||driver.photoUrl||service.driverPhotoURL||child.driverPhotoURL||'';
+  const photoUrl=driver.photoURL||driver.driverPhotoURL||driver.photoUrl||service.childMinderPhotoURL||service.driverPhotoURL||child.childMinderPhotoURL||child.driverPhotoURL||'';
   if(photoUrl)photo.src=photoUrl;else photo.alt='Child minder photograph not yet uploaded';
   photo.onerror=()=>{photo.removeAttribute('src');photo.alt='Child minder photograph not yet uploaded'};
   const info=document.createElement('div');info.className='driver-info';
   const heading=document.createElement('div');heading.className='driver-label';heading.textContent=name;info.append(heading);
   const childLabel=document.createElement('p');childLabel.textContent='Assigned to: '+(child.name||child.fullName||child.studentName||'Your child');info.append(childLabel);
-  const fields=[['Phone',phone],['Email',driver.email||service.driverEmail||child.driverEmail],['Vehicle',driver.vehicle||service.vehicle||service.driverVehicle||child.driverVehicle],['Registration',driver.registration||service.registration||service.vehicleRegistration]];
+  const fields=[['Phone',phone],['Email',driver.email||service.childMinderEmail||service.driverEmail||child.childMinderEmail||child.driverEmail],['Vehicle',driver.vehicle||service.vehicle||service.driverVehicle||child.driverVehicle],['Registration',driver.registration||service.registration||service.vehicleRegistration]];
   for(const [label,value] of fields){if(!value)continue;const p=document.createElement('p');const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(String(value)));info.append(p)}
   if(phone){
-   let dial=String(phone).replace(/[^+\\d]/g,'');
-   if(/^0[17]\\d{8}$/.test(dial))dial='+254'+dial.slice(1);
-   const call=document.createElement('a');call.href='tel:'+dial;call.textContent='Call assigned child minder';call.setAttribute('aria-label','Call '+name+' for '+(child.name||'your child'));call.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 22px;margin-top:8px;border-radius:10px;background:#18794e;color:white;text-decoration:none;font-weight:750';info.append(call);
+   let dial=phone.replace(/[^+\d]/g,'');
+   if(/^0[17]\d{8}$/.test(dial))dial='+254'+dial.slice(1);
+   if(/^\+?\d{7,15}$/.test(dial)){
+    const call=document.createElement('a');call.href='tel:'+dial;call.textContent='Call '+name;call.setAttribute('aria-label','Call assigned child minder '+name+' at '+phone+' for '+(child.name||'your child'));call.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 22px;margin-top:8px;border-radius:10px;background:#18794e;color:white;text-decoration:none;font-weight:750';info.append(call);
+   }else{
+    const invalid=document.createElement('p');invalid.className='muted';invalid.textContent='The saved phone number appears invalid. Ask school management to correct the child minder contact number.';info.append(invalid);
+   }
   }else{
-   const missing=document.createElement('p');missing.className='muted';missing.textContent='The school has not added a phone number for this assigned child minder yet. Please ask school management to update the contact number.';info.append(missing);
+   const missing=document.createElement('p');missing.className='muted';missing.textContent='No phone number is saved for this assigned child minder. Ask school management to add the child minder phone number.';info.append(missing);
   }
-  if(!uid&&!phone){const note=document.createElement('p');note.className='muted';note.textContent='No child minder has been assigned to this child yet.';info.append(note)}
-  const photoNote=document.createElement('p');photoNote.className='muted small';photoNote.textContent=photoUrl?'Child minder photograph provided by the school or driver.':'No photograph has been uploaded yet.';info.append(photoNote);
+  if(!uid){const note=document.createElement('p');note.className='muted';note.textContent='No child minder is linked to this child yet. Ask school management to assign one.';info.append(note)}
+  const photoNote=document.createElement('p');photoNote.className='muted small';photoNote.textContent=photoUrl?'Child minder photograph provided by the school.':'No photograph has been uploaded yet.';info.append(photoNote);
   card.append(photo,info);box.append(card);
  }
 }
