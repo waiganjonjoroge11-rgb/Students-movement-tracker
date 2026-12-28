@@ -428,9 +428,20 @@ service cloud.firestore {
         && request.resource.data.parentUid is string
         && request.resource.data.studentId is string
         && request.resource.data.status == 'ringing'
-        && exists(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid))
-        && get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
-        && request.resource.data.studentId in get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.studentIds;
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.parentUid))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.role == 'parent'
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.active != false
+        && get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
+        && exists(/databases/$(database)/documents/Students/$(request.resource.data.studentId))
+        && get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.schoolId == profile().schoolId
+        && (
+          get(/databases/$(database)/documents/Students/$(request.resource.data.studentId)).data.parentUid == request.resource.data.parentUid
+          || (get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds is list
+            && request.resource.data.studentId in get(/databases/$(database)/documents/users/$(request.resource.data.parentUid)).data.studentIds)
+          || (exists(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid))
+            && get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.schoolId == profile().schoolId
+            && request.resource.data.studentId in get(/databases/$(database)/documents/parent_call_directory/$(request.resource.data.parentUid)).data.studentIds)
+        );
       allow read: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId)
         || (isParent() && resource.data.parentUid == request.auth.uid && resource.data.schoolId == profile().schoolId);
       allow update: if (isDriver() && resource.data.callerUid == request.auth.uid && resource.data.schoolId == profile().schoolId
