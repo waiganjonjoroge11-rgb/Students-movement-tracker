@@ -106,6 +106,9 @@ jobs:
       - name: Deploy Firestore security rules
         run: firebase deploy --only firestore:rules --project student-movement-tracker --non-interactive
 
+      - name: Deploy Firebase Storage security rules
+        run: firebase deploy --only storage --project student-movement-tracker --non-interactive
+
       - name: Deploy Firestore query indexes
         continue-on-error: true
         run: |
