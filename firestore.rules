@@ -64,8 +64,10 @@ service cloud.firestore {
         && request.resource.data.schoolId == profile().schoolId
         && request.resource.data.studentId is string
         && linkedStudent(request.resource.data.studentId)
-        && request.resource.data.merchantType == 'pochi'
-        && request.resource.data.recipientPhone == '0707213059'
+        && request.resource.data.merchantType in ['pochi', 'send_money']
+        && exists(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId))
+        && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.merchantType == request.resource.data.merchantType
+        && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.recipientPhone == request.resource.data.recipientPhone
         && request.resource.data.amountKES is int
         && request.resource.data.amountKES > 0
         && request.resource.data.amountKES <= 250000
