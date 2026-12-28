@@ -366,12 +366,12 @@ function renderRouteFareCards(children){
   const mapBox=document.createElement('div');mapBox.style.cssText='height:260px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin-top:10px';mapBox.hidden=true;
   mapBox.hidden=false;
   mapBox.style.cssText='height:320px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin:10px 0;touch-action:pan-y';
-  const pinHelp=document.createElement('p');pinHelp.className='muted small';pinHelp.textContent='Choose which location to set, then tap the map to place its pin. Drag either pin to fine-tune the exact location; the address field updates automatically.';card.insertBefore(pinHelp,saveButton);
+  const pinHelp=document.createElement('p');pinHelp.className='muted small';pinHelp.textContent='Choose which location to set, then tap the map to place its pin. Drag either pin to fine-tune the exact location; the address field updates automatically.';
   const pinControls=document.createElement('div');pinControls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
   const pickupMode=document.createElement('button');pickupMode.type='button';pickupMode.textContent='Set pickup pin';pickupMode.style.cssText='background:#145b91';
   const schoolMode=document.createElement('button');schoolMode.type='button';schoolMode.textContent='Set school/drop-off pin';schoolMode.style.cssText='background:#526779';
-  pinControls.append(pickupMode,schoolMode);card.insertBefore(pinControls,mapBox);
-  card.append(pickupLabel,schoolLabel,mapBox,saveButton,button,status,result);box.append(card);
+  pinControls.append(pickupMode,schoolMode);
+  card.append(heading,pickupLabel,schoolLabel,pinHelp,pinControls,mapBox,saveButton,button,status,result);box.append(card);
   let pinMap=null,pickupMarker=null,schoolMarker=null,pickupPoint=null,schoolPoint=null,activePinKind='pickup';
   function selectPinKind(kind){activePinKind=kind;pickupMode.style.background=kind==='pickup'?'#145b91':'#526779';schoolMode.style.background=kind==='school'?'#145b91':'#526779';status.textContent=kind==='pickup'?'Tap the map to place or move the child pickup pin.':'Tap the map to place or move the school/drop-off pin.'}
   pickupMode.addEventListener('click',()=>selectPinKind('pickup'));schoolMode.addEventListener('click',()=>selectPinKind('school'));
