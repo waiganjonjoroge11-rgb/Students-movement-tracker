@@ -364,9 +364,39 @@ function renderRouteFareCards(children){
   const status=document.createElement('p');status.className='status small';status.setAttribute('aria-live','polite');
   const result=document.createElement('div');result.className='event';result.hidden=true;
   const mapBox=document.createElement('div');mapBox.style.cssText='height:260px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin-top:10px';mapBox.hidden=true;
-  card.append(pickupLabel,schoolLabel,saveButton,button,status,result,mapBox);box.append(card);
+  mapBox.hidden=false;
+  mapBox.style.cssText='height:320px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin:10px 0;touch-action:pan-y';
+  const pinHelp=document.createElement('p');pinHelp.className='muted small';pinHelp.textContent='Tap the map to place a pin, or drag either pin to the exact pickup or school/drop-off point. The address fields update from the pin.';card.insertBefore(pinHelp,saveButton);
+  card.append(pickupLabel,schoolLabel,mapBox,saveButton,button,status,result);box.append(card);
+  let pinMap=null,pickupMarker=null,schoolMarker=null,pickupPoint=null,schoolPoint=null;
+  function pinPopup(marker,label){marker.bindPopup(label+' — drag to adjust').openPopup()}
+  async function reversePin(latlng,input,kind){
+   try{const response=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+latlng.lat+'&lon='+latlng.lng+'&zoom=18&addressdetails=1',{headers:{'Accept':'application/json'}});if(response.ok){const data=await response.json();input.value=data.display_name||latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}else input.value=latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}catch(e){input.value=latlng.lat.toFixed(6)+', '+latlng.lng.toFixed(6)}
+   if(kind==='pickup')pickupPoint={lat:latlng.lat,lng:latlng.lng};else schoolPoint={lat:latlng.lat,lng:latlng.lng};
+  }
+  function movePin(kind,latlng){
+   const marker=kind==='pickup'?pickupMarker:schoolMarker;
+   if(marker)marker.setLatLng(latlng);
+   reversePin(latlng,kind==='pickup'?pickup:school,kind);
+  }
+  if(window.L){
+   pinMap=L.map(mapBox,{scrollWheelZoom:false}).setView([-1.286389,36.817223],11);
+   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(pinMap);
+   pinMap.on('click',e=>{if(!pickupPoint||pickupPoint&&schoolPoint){movePin('pickup',e.latlng)}else movePin('school',e.latlng)});
+   setTimeout(()=>pinMap.invalidateSize(),150);
+  }
+  async function placePinFromAddress(kind,input){
+   if(!window.L||!input.value.trim())return;
+   try{const point=await geocodeRouteAddress(input.value.trim()),latlng=[point.lat,point.lon];const marker=kind==='pickup'?pickupMarker:schoolMarker;
+    if(marker)marker.setLatLng(latlng);else{const created=L.marker(latlng,{draggable:true}).addTo(pinMap);if(kind==='pickup')pickupMarker=created;else schoolMarker=created;created.on('dragend',()=>movePin(kind,created.getLatLng()));}
+    if(kind==='pickup')pickupPoint={lat:point.lat,lng:point.lon};else schoolPoint={lat:point.lat,lng:point.lon};
+    pinMap.setView(latlng,16);(kind==='pickup'?pickupMarker:schoolMarker).bindPopup(kind==='pickup'?'Child pickup — drag to adjust':'School/drop-off — drag to adjust').openPopup();
+   }catch(e){status.textContent='Could not place '+kind+' pin: '+e.message}
+  }
+  pickup.addEventListener('change',()=>placePinFromAddress('pickup',pickup));
+  school.addEventListener('change',()=>placePinFromAddress('school',school));
   const preferenceId=auth.currentUser.uid+'_'+child.id;
-  try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;status.textContent='Saved pickup and school locations loaded. You can calculate again without entering them.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
+  try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;if(data.pickupLatitude&&data.pickupLongitude){pickupPoint={lat:data.pickupLatitude,lng:data.pickupLongitude};pickupMarker=L.marker([pickupPoint.lat,pickupPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('Child pickup — drag to adjust');pickupMarker.on('dragend',()=>movePin('pickup',pickupMarker.getLatLng()));}if(data.schoolLatitude&&data.schoolLongitude){schoolPoint={lat:data.schoolLatitude,lng:data.schoolLongitude};schoolMarker=L.marker([schoolPoint.lat,schoolPoint.lng],{draggable:true}).addTo(pinMap).bindPopup('School/drop-off — drag to adjust');schoolMarker.on('dragend',()=>movePin('school',schoolMarker.getLatLng()));}if(pickupPoint||schoolPoint){const bounds=[];if(pickupPoint)bounds.push([pickupPoint.lat,pickupPoint.lng]);if(schoolPoint)bounds.push([schoolPoint.lat,schoolPoint.lng]);pinMap.fitBounds(bounds,{padding:[25,25],maxZoom:16});}status.textContent='Saved pickup and school locations loaded. Drag the pins to adjust exact locations.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
   let calculatedDailyFee=null,calculatedOneWayKm=null;
   saveButton.onclick=async()=>{
    const from=pickup.value.trim(),to=school.value.trim();
@@ -376,7 +406,7 @@ function renderRouteFareCards(children){
    try{
     const parentName=profile.name||auth.currentUser.displayName||'Parent';
     const parentPhone=profile.phone||profile.parentPhone||'';
-    const savedData={parentUid:auth.currentUser.uid,parentName,parentEmail:profile.email||auth.currentUser.email||'',parentPhone,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,oneWayDistanceKm:calculatedOneWayKm,updatedAt:serverTimestamp(),createdAt:serverTimestamp()};
+    const savedData={parentUid:auth.currentUser.uid,parentName,parentEmail:profile.email||auth.currentUser.email||'',parentPhone,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,pickupLatitude:pickupPoint?.lat??null,pickupLongitude:pickupPoint?.lng??null,schoolLatitude:schoolPoint?.lat??null,schoolLongitude:schoolPoint?.lng??null,estimatedDailyChargeKES:calculatedDailyFee,oneWayDistanceKm:calculatedOneWayKm,updatedAt:serverTimestamp(),createdAt:serverTimestamp()};
     await setDoc(doc(db,'parent_route_preferences',preferenceId),savedData,{merge:true});
     let driverUid=child.assignedDriverUid||child.driverUid||'';
     let driverName='',transportServiceId='';
@@ -392,7 +422,7 @@ function renderRouteFareCards(children){
       if(!driverName){const driverSnap=await getDoc(doc(db,'driver_public_profiles',driverUid));if(driverSnap.exists())driverName=driverSnap.data().name||''}
       const notificationRef=doc(collection(db,'school_driver_notifications'));
       const feeText=Number.isFinite(calculatedDailyFee)?' Estimated daily round-trip charge: KSh '+calculatedDailyFee.toLocaleString()+'.':'';
-      await setDoc(notificationRef,{schoolId:profile.schoolId,driverUid,transportServiceId,sentBy:auth.currentUser.uid,sentByName:parentName,parentUid:auth.currentUser.uid,parentName,parentPhone,studentId:child.id,studentName:name,title:'New parent pickup & drop-off request',message:parentName+' has saved pickup and drop-off locations for '+name+'. Pickup: '+from+'. School/drop-off: '+to+'. Please review and acknowledge this request.'+feeText,pickupAddress:from,dropoffAddress:to,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,type:'parent-pickup-dropoff-request',read:false,acknowledged:false,createdAt:serverTimestamp()});
+      await setDoc(notificationRef,{schoolId:profile.schoolId,driverUid,transportServiceId,sentBy:auth.currentUser.uid,sentByName:parentName,parentUid:auth.currentUser.uid,parentName,parentPhone,studentId:child.id,studentName:name,title:'New parent pickup & drop-off request',message:parentName+' has saved pickup and drop-off locations for '+name+'. Pickup: '+from+'. School/drop-off: '+to+'. Please review and acknowledge this request.'+feeText,pickupAddress:from,dropoffAddress:to,schoolAddress:to,pickupLatitude:pickupPoint?.lat??null,pickupLongitude:pickupPoint?.lng??null,dropoffLatitude:schoolPoint?.lat??null,dropoffLongitude:schoolPoint?.lng??null,estimatedDailyChargeKES:calculatedDailyFee,type:'parent-pickup-dropoff-request',read:false,acknowledged:false,createdAt:serverTimestamp()});
       status.textContent='Saved successfully. School Management has been notified'+(driverName?' and '+driverName:' and the assigned driver')+' has received a notification. Your locations will be filled in automatically next time.';
      }catch(driverNotifyError){
       console.error('Driver notification could not be sent:',driverNotifyError);
@@ -411,9 +441,9 @@ function renderRouteFareCards(children){
    if(!from||!to){status.textContent='Enter both the pickup location and the school address.';return}
    button.disabled=true;status.textContent='Finding both locations and calculating the road route…';result.hidden=true;mapBox.hidden=true;
    try{
-    const origin=await geocodeRouteAddress(from);
+    const origin=pickupPoint?{lat:pickupPoint.lat,lon:pickupPoint.lng,label:from}:await geocodeRouteAddress(from);
     await new Promise(resolve=>setTimeout(resolve,1100));
-    const destination=await geocodeRouteAddress(to);
+    const destination=schoolPoint?{lat:schoolPoint.lat,lon:schoolPoint.lng,label:to}:await geocodeRouteAddress(to);
     const routeResponse=await fetch('https://router.project-osrm.org/route/v1/driving/'+origin.lon+','+origin.lat+';'+destination.lon+','+destination.lat+'?overview=full&geometries=geojson');
     if(!routeResponse.ok)throw new Error('The road route service is unavailable. Please try again later.');
     const routeData=await routeResponse.json(),route=routeData.routes?.[0];
