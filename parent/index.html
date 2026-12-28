@@ -193,7 +193,7 @@ async function loadParentSchoolFleet(){
  const box=$('parentSchoolFleetList');if(!box)return;box.replaceChildren();
  if(!profile?.schoolId){box.textContent='Your school details are not available. Please contact school management.';return}
  try{
-  const snap=await getDocs(query(collection(db,'school_vehicles'),where('schoolId','==',profile.schoolId)));
+  const snap=await getDocs(query(collection(db,'school_vehicles'),where('schoolId','==',profile.schoolId),where('active','==',true)));
   const vehicles=snap.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.active!==false).sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
   if(!vehicles.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Your school has not registered any active fleet vehicles yet.';box.append(empty);return}
   vehicles.forEach(v=>{
