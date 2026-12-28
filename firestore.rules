@@ -64,10 +64,14 @@ service cloud.firestore {
         && request.resource.data.schoolId == profile().schoolId
         && request.resource.data.studentId is string
         && linkedStudent(request.resource.data.studentId)
-        && request.resource.data.merchantType in ['pochi', 'send_money']
+        && request.resource.data.merchantType in ['paybill', 'till', 'pochi', 'send_money']
         && exists(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId))
         && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.merchantType == request.resource.data.merchantType
-        && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.recipientPhone == request.resource.data.recipientPhone
+        && ((request.resource.data.merchantType in ['pochi', 'send_money']
+          && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.recipientPhone == request.resource.data.recipientPhone)
+          || (request.resource.data.merchantType in ['paybill', 'till']
+          && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.shortcode == request.resource.data.shortcode
+          && get(/databases/$(database)/documents/school_payment_settings/$(profile().schoolId)).data.accountReference == request.resource.data.accountReference))
         && request.resource.data.amountKES is int
         && request.resource.data.amountKES > 0
         && request.resource.data.amountKES <= 250000
