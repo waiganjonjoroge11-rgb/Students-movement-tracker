@@ -10,7 +10,7 @@ service firebase.storage {
     }
     function isSchoolManagerFor(schoolId) {
       return signedIn()
-        && userProfile(request.auth.uid).role == "school_management"
+        && userProfile(request.auth.uid).role in ["school_management", "admin"]
         && userProfile(request.auth.uid).active != false
         && userProfile(request.auth.uid).schoolId == schoolId;
     }
