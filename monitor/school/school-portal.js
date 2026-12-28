@@ -2,7 +2,6 @@ import * as appSdk from 'firebase/app';
 import * as authSdk from 'firebase/auth';
 import * as firestoreSdk from 'firebase/firestore';
 import * as functionsSdk from 'firebase/functions';
-import * as storageSdk from 'firebase/storage';
 import {firebaseConfig} from '../firebase-config.js';
 import {supabaseConfig} from '../../driver/supabase-config.js';
 async function startSchoolPortal(){
@@ -10,9 +9,8 @@ try {
 const {initializeApp}=appSdk;
 const {getAuth,onAuthStateChanged,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,createUserWithEmailAndPassword}=authSdk;
 const {getFirestore,collection,doc,getDoc,getDocs,query,where,limit,setDoc,addDoc,updateDoc,serverTimestamp,deleteDoc,writeBatch,onSnapshot}=firestoreSdk;
-const {getStorage,ref:storageRef,getDownloadURL}=storageSdk;
 
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app),$=id=>document.getElementById(id);
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 window.__schoolPortalStarted=true;clearTimeout(window.__schoolPortalWatchdog);const signinButton=document.getElementById('signin');if(signinButton)signinButton.disabled=false;const loginMessage=document.getElementById('loginMsg');if(loginMessage&&loginMessage.textContent.startsWith('The sign-in service is taking too long'))loginMessage.textContent='';
 function withTimeout(promise,label,ms=45000){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' timed out after '+Math.round(ms/1000)+' seconds. Check that mobile data or Wi-Fi is working, then try again.')),ms)})]).finally(()=>clearTimeout(timer))}
 async function diagnoseFirebaseAuth(){
