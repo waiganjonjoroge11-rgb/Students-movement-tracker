@@ -320,7 +320,44 @@ function renderRouteFareCards(children){
   card.append(pickupLabel,schoolLabel,saveButton,button,status,result,mapBox);box.append(card);
   const preferenceId=auth.currentUser.uid+'_'+child.id;
   try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;status.textContent='Saved pickup and school locations loaded. You can calculate again without entering them.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
-  saveButton.onclick=async()=>{const from=pickup.value.trim(),to=school.value.trim();if(!from||!to){status.textContent='Enter both locations before saving.';return}saveButton.disabled=true;status.textContent='Saving your pickup and school locations…';try{await setDoc(doc(db,'parent_route_preferences',preferenceId),{parentUid:auth.currentUser.uid,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,updatedAt:serverTimestamp()},{merge:true});status.textContent='Saved successfully. These locations will be filled in automatically next time.';saveButton.textContent='Locations saved ✓';}catch(saveError){status.textContent='Could not save locations: '+(saveError.message||String(saveError));}finally{saveButton.disabled=false}};
+  let calculatedDailyFee=null,calculatedOneWayKm=null;
+  saveButton.onclick=async()=>{
+   const from=pickup.value.trim(),to=school.value.trim();
+   if(!from||!to){status.textContent='Enter both locations before saving.';return}
+   if(!auth.currentUser||!profile?.schoolId){status.textContent='Please sign in again before saving.';return}
+   saveButton.disabled=true;status.textContent='Saving locations and notifying your school…';
+   try{
+    const parentName=profile.name||auth.currentUser.displayName||'Parent';
+    const parentPhone=profile.phone||profile.parentPhone||'';
+    const savedData={parentUid:auth.currentUser.uid,parentName,parentEmail:profile.email||auth.currentUser.email||'',parentPhone,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,oneWayDistanceKm:calculatedOneWayKm,updatedAt:serverTimestamp(),createdAt:serverTimestamp()};
+    await setDoc(doc(db,'parent_route_preferences',preferenceId),savedData,{merge:true});
+    let driverUid=child.assignedDriverUid||child.driverUid||'';
+    let driverName='';
+    if(!driverUid){
+     try{
+      const serviceSnap=await getDocs(query(collection(db,'transport_services'),where('schoolId','==',profile.schoolId),where('studentIds','array-contains',child.id)));
+      const assigned=serviceSnap.docs.map(d=>({id:d.id,...d.data()})).find(x=>x.driverUid&&x.active!==false);
+      if(assigned){driverUid=assigned.driverUid;driverName=assigned.driverName||''}
+     }catch(serviceError){console.warn('Could not look up the assigned transport service:',serviceError)}
+    }
+    if(driverUid){
+     try{
+      if(!driverName){const driverSnap=await getDoc(doc(db,'driver_public_profiles',driverUid));if(driverSnap.exists())driverName=driverSnap.data().name||''}
+      const notificationRef=doc(collection(db,'school_driver_notifications'));
+      const feeText=Number.isFinite(calculatedDailyFee)?' Estimated daily round-trip charge: KSh '+calculatedDailyFee.toLocaleString()+'.':'';
+      await setDoc(notificationRef,{schoolId:profile.schoolId,driverUid,sentBy:auth.currentUser.uid,sentByName:parentName,parentUid:auth.currentUser.uid,parentName,parentPhone,studentId:child.id,studentName:name,title:'New parent pickup & drop-off request',message:parentName+' has saved pickup and drop-off locations for '+name+'. Pickup: '+from+'. School/drop-off: '+to+'. Please review and acknowledge this request.'+feeText,pickupAddress:from,dropoffAddress:to,schoolAddress:to,estimatedDailyChargeKES:calculatedDailyFee,type:'parent-pickup-dropoff-request',read:false,acknowledged:false,createdAt:serverTimestamp()});
+      status.textContent='Saved successfully. School Management has been notified'+(driverName?' and '+driverName:' and the assigned driver')+' has received a notification. Your locations will be filled in automatically next time.';
+     }catch(driverNotifyError){
+      console.error('Driver notification could not be sent:',driverNotifyError);
+      status.textContent='Locations saved and School Management notified, but the driver notification failed: '+driverNotifyError.message+'. Please ask School Management to confirm the driver assignment.';
+     }
+    }else{
+     status.textContent='Locations saved and School Management notified. No driver is assigned to this child yet, so a driver notification will be sent after the school assigns one.';
+    }
+    saveButton.textContent='Locations saved ✓';
+   }catch(saveError){status.textContent='Could not save locations: '+(saveError.message||String(saveError))}
+   finally{saveButton.disabled=false}
+  };
   let map=null;
   button.onclick=async()=>{
    const from=pickup.value.trim(),to=school.value.trim();
@@ -335,6 +372,7 @@ function renderRouteFareCards(children){
     const routeData=await routeResponse.json(),route=routeData.routes?.[0];
     if(!route)throw new Error('No drivable road route was found between these locations.');
     const oneWayKm=route.distance/1000,dailyKm=oneWayKm*2,dailyFee=Math.round(oneWayKm*100*2);
+    calculatedDailyFee=dailyFee;calculatedOneWayKm=Number(oneWayKm.toFixed(2));
     result.replaceChildren();
     const line=document.createElement('strong');line.textContent='Estimated daily round-trip charge: KSh '+dailyFee.toLocaleString();result.append(line);
     const detail=document.createElement('p');detail.className='muted small';detail.textContent='One way: '+oneWayKm.toFixed(2)+' km × KSh 100 = KSh '+Math.round(oneWayKm*100).toLocaleString()+' · Return: '+oneWayKm.toFixed(2)+' km × KSh 100 = KSh '+Math.round(oneWayKm*100).toLocaleString()+' · Total distance: '+dailyKm.toFixed(2)+' km.';result.append(detail);
