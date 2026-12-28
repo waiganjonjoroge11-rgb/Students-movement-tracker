@@ -115,11 +115,12 @@ let hiddenActivityKeys=new Set();function activityKey(type,row){return type+'_'+
 async function loadParentSchoolPayment(children){
  const box=$('parentSchoolPaymentDetails');box.replaceChildren();
  if(!profile?.schoolId||!children?.length){box.textContent='No linked children or school payment profile is available.';return}
- let settings=null;
- try{const snap=await getDoc(doc(db,'school_payment_settings',profile.schoolId));if(snap.exists())settings=snap.data()}
- catch(error){const p=document.createElement('p');p.className='bad';p.textContent='Could not load your school payment instructions: '+(error.code||error.message);box.append(p);return}
  for(const child of children){
   const childName=child.name||child.fullName||child.studentName||'Your child';
+  const childSchoolId=child.schoolId||profile.schoolId;
+  let settings=null;
+  try{if(childSchoolId){const snap=await getDoc(doc(db,'school_payment_settings',childSchoolId));if(snap.exists())settings=snap.data()}}
+  catch(error){const p=document.createElement('p');p.className='bad';p.textContent='Could not load payment instructions for '+childName+': '+(error.code||error.message);box.append(p);continue}
   const fee=Number(child.monthlyTransportFeeKES||0);
   const card=document.createElement('div');card.style.cssText='border:1px solid #dce7f0;border-radius:11px;padding:13px;margin:10px 0;background:#f8fbfe';
   const heading=document.createElement('strong');heading.textContent=childName;card.append(heading);
@@ -134,9 +135,8 @@ async function loadParentSchoolPayment(children){
   const amountLabel=document.createElement('label');amountLabel.textContent='Payment amount (KSh)';amountLabel.style.cssText='display:block;margin:12px 0 6px;font-weight:700';
   const amountInput=document.createElement('input');amountInput.type='number';amountInput.inputMode='numeric';amountInput.min='1';amountInput.step='1';amountInput.placeholder=fee>0?String(fee):'Enter amount in KSh';amountInput.value=fee>0?String(fee):'';amountInput.style.cssText='display:block;width:100%;max-width:320px;margin:6px 0 10px;padding:11px;border:1px solid #cbd5df;border-radius:8px';
   amountLabel.append(amountInput);
+  const amountHint=document.createElement('p');amountHint.className='muted small';amountHint.textContent=fee>0?'Your school fee is KSh '+fee.toLocaleString()+'. Choose monthly or the full 3-month term.':'Enter the amount agreed with your school.';
   periodSelect.addEventListener('change',()=>{billingMonths=Number(periodSelect.value)||1;if(fee>0)amountInput.value=String(fee*billingMonths);amountHint.textContent=fee>0?(billingMonths===3?'Full term (3 months): KSh '+fee.toLocaleString()+' × 3 = KSh '+(fee*3).toLocaleString():'Monthly fee: KSh '+fee.toLocaleString()):'Enter the amount agreed with your school for the selected period.';amountInput.dispatchEvent(new Event('input',{bubbles:true}))});
-  if(fee>0)amountHint.textContent='Monthly fee: KSh '+fee.toLocaleString()+'. Choose monthly or the full 3-month term.';
-  const amountHint=document.createElement('p');amountHint.className='muted small';amountHint.textContent=fee>0?'Your school fee is KSh '+fee.toLocaleString()+'. Confirm or change the amount before saving.':'Enter the amount agreed with your school.';
   const instructions=document.createElement('div');instructions.style.cssText='display:none;margin:10px 0;padding:12px;border-radius:9px;background:#eef6ff;border:1px solid #c8ddf3';
   const status=document.createElement('p');status.className='muted small';status.setAttribute('aria-live','polite');
   const save=document.createElement('button');save.type='button';save.textContent='Save payment method';save.style.cssText='width:auto;padding:9px 13px';
@@ -187,7 +187,6 @@ async function loadParentSchoolPayment(children){
   save.onclick=async()=>{if(!select.value){status.textContent='Please choose Cash or M-Pesa.';return}const entered=window.prompt('Enter the payment amount in Kenyan Shillings (KSh) for '+childName+':',amountInput.value|| (fee>0?String(fee):''));if(entered===null){status.textContent='Save cancelled. Your payment method was not changed.';return}amountInput.value=entered.trim();const amount=Number(amountInput.value);if(!Number.isSafeInteger(amount)||amount<1){status.textContent='Enter a whole amount greater than KSh 0.';amountInput.focus();return}save.disabled=true;status.textContent='Saving your payment method and amount…';try{const preference={method:select.value,amountKES:amount,billingMonths,transportServiceId:'school-'+child.id,schoolId:profile.schoolId,studentIds:[child.id],updatedAt:serverTimestamp()};await setDoc(doc(db,'users',auth.currentUser.uid,'transport_payment_preferences','school-'+child.id),preference,{merge:true});status.textContent='Saved successfully: '+(select.value==='mpesa'?'M-Pesa':'Cash')+' · Amount: KSh '+amount.toLocaleString()+'.'}catch(e){status.textContent='Could not save payment method: '+(e.code||e.message)}finally{save.disabled=false}};
   card.append(select,periodLabel,periodSelect,amountLabel,amountHint,instructions,save,status);box.append(card);render();
  }
- if(!settings||settings.manualPaymentsEnabled!==true){const note=document.createElement('p');note.className='muted small';note.textContent='M-Pesa instructions will appear here once School Management enables M-Pesa and saves the school receiving details.';box.append(note)}
 }
 async function loadParentSchoolFleet(children=[]){
  const box=$('parentSchoolFleetList');if(!box)return;box.replaceChildren();
