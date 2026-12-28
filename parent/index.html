@@ -193,8 +193,8 @@ async function loadParentSchoolFleet(){
  const box=$('parentSchoolFleetList');if(!box)return;box.replaceChildren();
  if(!profile?.schoolId){box.textContent='Your school details are not available. Please contact school management.';return}
  try{
-  const snap=await getDocs(query(collection(db,'school_vehicles'),where('schoolId','==',profile.schoolId),where('active','==',true)));
-  const vehicles=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
+  const snap=await getDocs(query(collection(db,'school_vehicles'),where('schoolId','==',profile.schoolId)));
+  const vehicles=snap.docs.map(d=>({id:d.id,...d.data()})).filter(v=>v.active!==false).sort((a,b)=>(a.registration||'').localeCompare(b.registration||''));
   if(!vehicles.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Your school has not registered any active fleet vehicles yet.';box.append(empty);return}
   vehicles.forEach(v=>{
    const card=document.createElement('article');card.className='driver-card';card.style.cssText='display:block;margin:12px 0';
@@ -202,8 +202,9 @@ async function loadParentSchoolFleet(){
    const photoUrl=v.vehiclePhotoURL||v.carPhotoURL||v.vehiclePhotoUrl||'';
    if(photoUrl){const img=document.createElement('img');img.className='vehicle-photo';img.src=photoUrl;img.alt=(v.makeModel||v.vehicleType||'School vehicle')+' photograph';img.loading='lazy';img.onerror=()=>{const missing=document.createElement('div');missing.className='vehicle-photo-missing';missing.textContent='Vehicle photo is currently unavailable. Please contact school management.';img.replaceWith(missing)};card.append(img)}
    else{const missing=document.createElement('div');missing.className='vehicle-photo-missing';missing.textContent='No vehicle photo has been uploaded by school management.';card.append(missing)}
-   const details=[['Vehicle type',v.vehicleType],['Make / model',v.makeModel],['Registration',v.registration],['Passenger capacity',v.seats],['Assigned driver',v.driverName],['Driver email',v.driverEmail],['School',v.schoolName]];
+   const details=[['Vehicle type',v.vehicleType],['Make / model',v.makeModel],['Registration',v.registration],['Passenger capacity',v.seats],['Assigned driver',v.driverName],['Driver phone',v.driverPhone||v.driverPhoneNumber||v.phone],['Driver email',v.driverEmail],['School',v.schoolName]];
    details.forEach(([label,value])=>{if(value===undefined||value===null||String(value).trim()==='')return;const line=document.createElement('p');line.style.margin='7px 0';const strong=document.createElement('strong');strong.textContent=label+': ';line.append(strong,document.createTextNode(String(value)));card.append(line)});
+   if(v.driverPhone||v.driverPhoneNumber||v.phone){const phone=v.driverPhone||v.driverPhoneNumber||v.phone;const link=document.createElement('a');link.href='tel:'+String(phone).replace(/[^+0-9]/g,'');link.textContent='Call assigned driver';link.style.cssText='display:inline-block;margin:8px 12px 0 0;font-weight:700';card.append(link)}
    if(v.driverEmail){const link=document.createElement('a');link.href='mailto:'+v.driverEmail;link.textContent='Email assigned driver';card.append(link)}
    box.append(card);
   });
