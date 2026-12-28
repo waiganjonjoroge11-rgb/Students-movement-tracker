@@ -304,7 +304,7 @@ async function geocodeRouteAddress(address){
 function renderRouteFareCards(children){
  const box=$('routeFareCards');if(!box)return;box.replaceChildren();
  if(!children?.length){box.textContent='No linked children are available.';return}
- children.forEach(child=>{
+ children.forEach(async child=>{
   const name=child.name||child.fullName||child.studentName||'Your child';
   const card=document.createElement('article');card.style.cssText='border:1px solid #dce7f0;border-radius:12px;padding:14px;margin:12px 0;background:#f8fbfe';
   const heading=document.createElement('strong');heading.textContent=name;card.append(heading);
@@ -312,11 +312,15 @@ function renderRouteFareCards(children){
   const pickup=document.createElement('input');pickup.type='text';pickup.placeholder='Estate, road, town or landmark (include town)';pickup.autocomplete='street-address';pickup.style.cssText='display:block;width:100%;margin:5px 0 10px';pickupLabel.append(pickup);
   const schoolLabel=document.createElement('label');schoolLabel.textContent='School destination';schoolLabel.style.cssText='display:block;font-weight:650;margin:10px 0 5px';
   const school=document.createElement('input');school.type='text';school.value=child.schoolAddress||child.schoolLocation||profile.schoolAddress||profile.schoolLocation||'';school.placeholder='School estate, road, town or landmark, Kenya';school.autocomplete='street-address';school.style.cssText='display:block;width:100%;margin:5px 0 10px';schoolLabel.append(school);
+  const saveButton=document.createElement('button');saveButton.type='button';saveButton.textContent='Save pickup & school locations';saveButton.style.cssText='margin:4px 8px 10px 0;background:#18794e';
   const button=document.createElement('button');button.type='button';button.textContent='Calculate route & daily fee';button.style.margin='4px 0 10px';
   const status=document.createElement('p');status.className='status small';status.setAttribute('aria-live','polite');
   const result=document.createElement('div');result.className='event';result.hidden=true;
   const mapBox=document.createElement('div');mapBox.style.cssText='height:260px;width:100%;border-radius:10px;overflow:hidden;background:#edf4fa;margin-top:10px';mapBox.hidden=true;
-  card.append(pickupLabel,schoolLabel,button,status,result,mapBox);box.append(card);
+  card.append(pickupLabel,schoolLabel,saveButton,button,status,result,mapBox);box.append(card);
+  const preferenceId=auth.currentUser.uid+'_'+child.id;
+  try{const saved=await getDoc(doc(db,'parent_route_preferences',preferenceId));if(saved.exists()){const data=saved.data();pickup.value=data.pickupAddress||'';school.value=data.schoolAddress||school.value;status.textContent='Saved pickup and school locations loaded. You can calculate again without entering them.';}}catch(loadError){console.warn('Saved route locations could not be loaded:',loadError)}
+  saveButton.onclick=async()=>{const from=pickup.value.trim(),to=school.value.trim();if(!from||!to){status.textContent='Enter both locations before saving.';return}saveButton.disabled=true;status.textContent='Saving your pickup and school locations…';try{await setDoc(doc(db,'parent_route_preferences',preferenceId),{parentUid:auth.currentUser.uid,schoolId:profile.schoolId,studentId:child.id,studentName:name,pickupAddress:from,schoolAddress:to,updatedAt:serverTimestamp()},{merge:true});status.textContent='Saved successfully. These locations will be filled in automatically next time.';saveButton.textContent='Locations saved ✓';}catch(saveError){status.textContent='Could not save locations: '+(saveError.message||String(saveError));}finally{saveButton.disabled=false}};
   let map=null;
   button.onclick=async()=>{
    const from=pickup.value.trim(),to=school.value.trim();
