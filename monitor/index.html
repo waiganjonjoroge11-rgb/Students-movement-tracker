@@ -143,10 +143,13 @@ async function refreshDrivers(){try{
   const values=[(x.name||'—')+' · '+(x.email||'—'),schoolName,x.phone||x.phoneNumber||'—',x.staffNumber||x.staffNo||'—',x.vehicle||x.driverVehicle||'Not assigned',x.licenceNumber||x.licenseNumber||x.psvLicence||x.license||'—',x.licenceExpiry||x.licenseExpiry||x.psvExpiry||'—',x.active===false?'Disabled':'Active'];
   for(const value of values){const td=document.createElement('td');td.textContent=String(value);tr.append(td)}
   const actionCell=document.createElement('td'),edit=document.createElement('button'),remove=document.createElement('button'),permanent=document.createElement('button');
+  const call=document.createElement('a'),phone=String(x.phone||x.phoneNumber||'').trim(),dial=phone.replace(/[^+\\d]/g,'');
+  call.textContent='Call';call.style.cssText='display:inline-block;background:#18794e;color:#fff;text-decoration:none;padding:8px 12px;border-radius:7px;margin:4px;font-weight:650;white-space:nowrap';
+  if(dial){call.href='tel:'+dial;call.setAttribute('aria-label','Call '+(x.name||'driver')+' at '+phone)}else{call.href='#';call.textContent='No phone';call.style.background='#8795a1';call.setAttribute('aria-disabled','true');call.onclick=e=>e.preventDefault()}
   edit.type='button';edit.textContent='Edit details';edit.onclick=()=>openDriverEditor(id,x);
   remove.type='button';remove.textContent='Remove access';remove.style.cssText='background:#526579;margin:5px';remove.onclick=()=>removeDriverAccount(id,x);
   permanent.type='button';permanent.textContent='Delete permanently';permanent.style.cssText='background:#a32626;margin:5px';permanent.onclick=()=>permanentlyDeleteDriverAccount(id,x);
-  actionCell.append(edit,remove,permanent);tr.append(actionCell);body.append(tr);
+  actionCell.append(call,edit,remove,permanent);tr.append(actionCell);body.append(tr);
  }
  if(!drivers.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=10;td.textContent='No driver accounts have been created yet.';tr.append(td);body.append(tr)}
  $('driverMsg').textContent=drivers.length+' registered driver account(s) across '+schoolNames.size+' school management account(s).';
